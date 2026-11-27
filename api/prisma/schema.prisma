@@ -1,0 +1,132 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MANAGER
+  STAFF
+  VIEWER
+}
+
+enum StockMovementType {
+  RECEIPT
+  ISSUE
+  TRANSFER_IN
+  TRANSFER_OUT
+  COUNT_ADJUSTMENT
+}
+
+enum StockDirection {
+  IN
+  OUT
+}
+
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  code      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+  sites       Site[]
+  items       Item[]
+  movements   StockMovement[]
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+  movements   StockMovement[]
+}
+
+model Membership {
+  id        String         @id @default(uuid())
+  companyId String
+  userId    String
+  role      MembershipRole @default(STAFF)
+  createdAt DateTime       @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, userId])
+  @@index([companyId])
+  @@index([userId])
+}
+
+model Site {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  code      String
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  movements StockMovement[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+}
+
+model Item {
+  id          String   @id @default(uuid())
+  companyId   String
+  sku         String
+  name        String
+  description String?
+  barcode     String?
+  unit        String   @default("pcs")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  movements StockMovement[]
+
+  @@unique([companyId, sku])
+  @@index([companyId])
+  @@index([companyId, name])
+}
+
+model StockMovement {
+  id             String            @id @default(uuid())
+  companyId      String
+  siteId         String
+  itemId         String
+  performedById  String?
+  movementType   StockMovementType
+  direction      StockDirection
+  quantity       Decimal           @db.Decimal(14, 3)
+  referenceType  String?
+  referenceId    String?
+  idempotencyKey String?
+  notes          String?
+  createdAt      DateTime          @default(now())
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  site        Site    @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  item        Item    @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  performedBy User?   @relation(fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, siteId, itemId])
+  @@index([companyId, itemId, createdAt])
+  @@index([referenceType, referenceId])
+}
