@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+web/node_modules/
+web/dist/
+web/.env
+
+api/node_modules/
+api/dist/
+api/.env
