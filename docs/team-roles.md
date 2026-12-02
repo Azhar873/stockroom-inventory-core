@@ -208,3 +208,18 @@
 ## Project Goal
 
 Develop a secure, scalable and modular Stock Inventory Management System with organisation management, inventory tracking, stock operations, data imports, audit history and real-time updates.
+
+## Member 1 Core API
+
+The current core API uses the authenticated membership to determine the company scope; clients do not choose a company ID for management or ledger requests.
+
+| Area | API |
+|---|---|
+| Authentication | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/logout` |
+| Organisation | `GET /api/organizations/current`, `PATCH /api/organizations/current` |
+| Users and roles | `GET /api/users`, `POST /api/users`, `PATCH /api/users/:membershipId`, `GET /api/roles`, `GET /api/permissions` |
+| Sites | `GET /api/sites`, `POST /api/sites`, `PATCH /api/sites/:siteId` |
+| Stock ledger | `GET /api/ledger`, `POST /api/ledger` |
+| Audit trail | `GET /api/audit-logs` |
+
+Membership deactivation is scoped to an organisation. Owners cannot remove their own owner access, and an organisation must retain an active owner. Staff and Viewer memberships are restricted to their assigned sites; Owners, Admins and Managers have company-wide site access. Stock movement records are append-only and must reference an active site and item in the authenticated company. Item creation remains in Member 2's Item Master module; the core API provides an item lookup for ledger entry.

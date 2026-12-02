@@ -39,6 +39,7 @@ model Company {
   sites       Site[]
   items       Item[]
   movements   StockMovement[]
+  auditLogs   AuditLog[]
 }
 
 model User {
@@ -51,6 +52,7 @@ model User {
 
   memberships Membership[]
   movements   StockMovement[]
+  auditLogs   AuditLog[] @relation("AuditActor")
 }
 
 model Membership {
@@ -58,14 +60,46 @@ model Membership {
   companyId String
   userId    String
   role      MembershipRole @default(STAFF)
+  isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company  Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions AuthSession[]
+  siteAccess MembershipSiteAccess[]
 
   @@unique([companyId, userId])
   @@index([companyId])
   @@index([userId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  companyId   String
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String?
+  summary     String?
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, entityType, entityId])
+}
+
+model AuthSession {
+  id           String    @id @default(uuid())
+  membershipId String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([membershipId, expiresAt])
 }
 
 model Site {
@@ -80,9 +114,22 @@ model Site {
 
   company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   movements StockMovement[]
+  memberAccess MembershipSiteAccess[]
 
   @@unique([companyId, code])
   @@index([companyId])
+}
+
+model MembershipSiteAccess {
+  membershipId String
+  siteId       String
+  createdAt    DateTime @default(now())
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  site       Site       @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, siteId])
+  @@index([siteId])
 }
 
 model Item {
