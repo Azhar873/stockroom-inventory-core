@@ -65,7 +65,7 @@
 - Category and unit management.
 - Unit conversion functionality.
 - Product search, filtering and pagination.
-- Excel/CSV upload and row-level validation.
+- CSV upload and row-level validation (Excel files are not supported yet).
 - Import success/failure reports.
 - Purchase order management.
 - Goods receipt and stock-in processing.
@@ -101,7 +101,7 @@
 - Product listing and product forms.
 - Category and unit management.
 - Product search, filters and pagination.
-- Excel/CSV upload interface.
+- CSV upload interface.
 - Import progress and row-by-row error reports.
 - Backend API integration.
 
@@ -223,3 +223,18 @@ The current core API uses the authenticated membership to determine the company 
 | Audit trail | `GET /api/audit-logs` |
 
 Membership deactivation is scoped to an organisation. Owners cannot remove their own owner access, and an organisation must retain an active owner. Staff and Viewer memberships are restricted to their assigned sites; Owners, Admins and Managers have company-wide site access. Stock movement records are append-only and must reference an active site and item in the authenticated company. Item creation remains in Member 2's Item Master module; the core API provides an item lookup for ledger entry.
+
+## Member 2 Inventory & Operations API
+
+These authenticated endpoints use the company from the current membership; clients must not pass a company ID. Site-based operations also enforce the membership's site access. Item CSV imports are limited to 1 MB and 2,000 data rows; row errors are returned in the import report and `.xlsx` files are not supported.
+
+| Area | API |
+|---|---|
+| Items | `GET /api/items` (search and pagination), `POST /api/items`, `PATCH /api/items/:itemId` |
+| Categories | `GET /api/categories`, `POST /api/categories`, `PATCH /api/categories/:categoryId` |
+| Units | `GET /api/units`, `POST /api/units`, `PATCH /api/units/:unitId`, `POST /api/units/conversions`, `POST /api/units/convert` |
+| Imports | `POST /api/imports/items`, `GET /api/imports` |
+| Purchase orders | `GET /api/purchase-orders`, `POST /api/purchase-orders`, `POST /api/purchase-orders/:orderId/cancel` |
+| Receiving | `GET /api/receiving`, `POST /api/receiving` |
+| Transfers | `GET /api/transfers`, `POST /api/transfers`, `POST /api/transfers/:transferId/dispatch`, `POST /api/transfers/:transferId/receive` |
+| Stock counts | `GET /api/stock-counts`, `POST /api/stock-counts`, `POST /api/stock-counts/:countId/submit`, `POST /api/stock-counts/:countId/approve`, `POST /api/stock-counts/:countId/reject` |

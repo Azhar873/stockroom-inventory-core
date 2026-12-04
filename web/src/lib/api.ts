@@ -53,6 +53,94 @@ export type InventoryItem = {
   sku: string
   name: string
   unit: string
+  description?: string | null
+  barcode?: string | null
+  categoryId?: string | null
+  category?: { id: string; name: string } | null
+  unitId?: string | null
+  unitDefinition?: { id: string; name: string; symbol: string } | null
+  isActive?: boolean
+}
+
+export type Category = {
+  id: string
+  name: string
+  isActive: boolean
+}
+
+export type UnitDefinition = {
+  id: string
+  name: string
+  symbol: string
+  isActive: boolean
+}
+
+export type UnitConversionDefinition = {
+  id: string
+  factor: string
+  fromUnit: Pick<UnitDefinition, 'id' | 'name' | 'symbol'>
+  toUnit: Pick<UnitDefinition, 'id' | 'name' | 'symbol'>
+}
+
+export type PurchaseOrderLine = {
+  id: string
+  itemId: string
+  orderedQty: string
+  receivedQty: string
+  unitCost: string | null
+  item: InventoryItem
+}
+
+export type PurchaseOrder = {
+  id: string
+  orderNumber: string
+  supplierName: string
+  status: string
+  createdAt: string
+  lines: PurchaseOrderLine[]
+}
+
+export type TransferLine = {
+  id: string
+  itemId: string
+  quantity: string
+  receivedQty: string
+  item: InventoryItem
+}
+
+export type StockTransfer = {
+  id: string
+  reference: string
+  status: string
+  createdAt: string
+  sourceSite: Pick<Site, 'id' | 'name' | 'code'>
+  destinationSite: Pick<Site, 'id' | 'name' | 'code'>
+  lines: TransferLine[]
+}
+
+export type StockCountLine = {
+  id: string
+  itemId: string
+  expectedQty: string
+  countedQty: string
+  item: InventoryItem
+}
+
+export type StockCountRecord = {
+  id: string
+  reference: string
+  status: string
+  createdAt: string
+  site: Pick<Site, 'id' | 'name' | 'code'>
+  lines: StockCountLine[]
+}
+
+export type ImportReport = {
+  id: string
+  totalRows: number
+  importedRows: number
+  failedRows: number
+  errors: Array<{ row: number; sku?: string; message: string }>
 }
 
 export type StockMovement = {
@@ -89,6 +177,13 @@ export type WorkspacePage =
   | 'sites'
   | 'ledger'
   | 'audit'
+  | 'items'
+  | 'categories'
+  | 'units'
+  | 'imports'
+  | 'receiving'
+  | 'transfers'
+  | 'counts'
 
 export class ApiError extends Error {
   constructor(
@@ -221,12 +316,40 @@ function readSite(value: Record<string, unknown>): Site {
 }
 
 function readItem(value: Record<string, unknown>): InventoryItem {
-  return {
+  const item: InventoryItem = {
     id: readString(value, 'id'),
     sku: readString(value, 'sku'),
     name: readString(value, 'name'),
     unit: readString(value, 'unit'),
   }
+  if ('isActive' in value) item.isActive = readBoolean(value, 'isActive')
+  if ('description' in value) item.description = readNullableString(value, 'description')
+  if ('barcode' in value) item.barcode = readNullableString(value, 'barcode')
+  if ('categoryId' in value) item.categoryId = readNullableString(value, 'categoryId')
+  if ('unitId' in value) item.unitId = readNullableString(value, 'unitId')
+  if ('category' in value) {
+    const category = value.category
+    if (category !== null && !isRecord(category)) {
+      throw new Error('The API returned an invalid item category.')
+    }
+    item.category = category === null
+      ? null
+      : { id: readString(category, 'id'), name: readString(category, 'name') }
+  }
+  if ('unitDefinition' in value) {
+    const unit = value.unitDefinition
+    if (unit !== null && !isRecord(unit)) {
+      throw new Error('The API returned an invalid item unit.')
+    }
+    item.unitDefinition = unit === null
+      ? null
+      : {
+          id: readString(unit, 'id'),
+          name: readString(unit, 'name'),
+          symbol: readString(unit, 'symbol'),
+        }
+  }
+  return item
 }
 
 function readOrganisation(value: unknown): Organisation {
@@ -448,11 +571,6 @@ export async function updateSite(
   return readSite(body.site)
 }
 
-export async function getItems(token: string): Promise<InventoryItem[]> {
-  const body = await request('/api/items', {}, token)
-  return readArray(body, 'items').map(readItem)
-}
-
 export async function getLedger(token: string): Promise<StockMovement[]> {
   const body = await request('/api/ledger?limit=100', {}, token)
   return readArray(body, 'movements').map((value) => {
@@ -536,4 +654,398 @@ export async function getAuditEntries(token: string): Promise<AuditEntry[]> {
             },
     }
   })
+}
+
+function readCategory(value: Record<string, unknown>): Category {
+  return {
+    id: readString(value, 'id'),
+    name: readString(value, 'name'),
+    isActive: readBoolean(value, 'isActive'),
+  }
+}
+
+function readUnit(value: Record<string, unknown>): UnitDefinition {
+  return {
+    id: readString(value, 'id'),
+    name: readString(value, 'name'),
+    symbol: readString(value, 'symbol'),
+    isActive: readBoolean(value, 'isActive'),
+  }
+}
+
+function readSiteSummary(value: unknown): Pick<Site, 'id' | 'name' | 'code'> {
+  if (!isRecord(value)) throw new Error('The API returned an incomplete site.')
+  return {
+    id: readString(value, 'id'),
+    name: readString(value, 'name'),
+    code: readString(value, 'code'),
+  }
+}
+
+export async function getCategories(token: string): Promise<Category[]> {
+  const body = await request('/api/categories', {}, token)
+  return readArray(body, 'categories').map(readCategory)
+}
+
+export async function createCategory(token: string, name: string) {
+  const body = await request(
+    '/api/categories',
+    { method: 'POST', body: JSON.stringify({ name }) },
+    token,
+  )
+  if (!isRecord(body.category)) throw new Error('The API did not return the category.')
+  return readCategory(body.category)
+}
+
+export async function updateCategory(
+  token: string,
+  categoryId: string,
+  input: { name?: string; isActive?: boolean },
+) {
+  const body = await request(
+    `/api/categories/${encodeURIComponent(categoryId)}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    token,
+  )
+  if (!isRecord(body.category)) throw new Error('The API did not return the category.')
+  return readCategory(body.category)
+}
+
+export async function getUnits(token: string): Promise<{
+  units: UnitDefinition[]
+  conversions: UnitConversionDefinition[]
+}> {
+  const body = await request('/api/units', {}, token)
+  const conversions = readArray(body, 'conversions').map((entry) => {
+    if (!isRecord(entry.fromUnit) || !isRecord(entry.toUnit)) {
+      throw new Error('The API returned an incomplete unit conversion.')
+    }
+    return {
+      id: readString(entry, 'id'),
+      factor: String(entry.factor),
+      fromUnit: {
+        id: readString(entry.fromUnit, 'id'),
+        name: readString(entry.fromUnit, 'name'),
+        symbol: readString(entry.fromUnit, 'symbol'),
+      },
+      toUnit: {
+        id: readString(entry.toUnit, 'id'),
+        name: readString(entry.toUnit, 'name'),
+        symbol: readString(entry.toUnit, 'symbol'),
+      },
+    }
+  })
+  return { units: readArray(body, 'units').map(readUnit), conversions }
+}
+
+export async function createUnit(
+  token: string,
+  input: { name: string; symbol: string },
+) {
+  const body = await request(
+    '/api/units',
+    { method: 'POST', body: JSON.stringify(input) },
+    token,
+  )
+  if (!isRecord(body.unit)) throw new Error('The API did not return the unit.')
+  return readUnit(body.unit)
+}
+
+export async function updateUnit(
+  token: string,
+  unitId: string,
+  input: { name?: string; symbol?: string; isActive?: boolean },
+) {
+  const body = await request(
+    `/api/units/${encodeURIComponent(unitId)}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    token,
+  )
+  if (!isRecord(body.unit)) throw new Error('The API did not return the unit.')
+  return readUnit(body.unit)
+}
+
+export async function createUnitConversion(
+  token: string,
+  input: { fromUnitId: string; toUnitId: string; factor: number },
+) {
+  return request(
+    '/api/units/conversions',
+    { method: 'POST', body: JSON.stringify(input) },
+    token,
+  )
+}
+
+export async function convertUnit(
+  token: string,
+  input: { fromUnitId: string; toUnitId: string; quantity: number },
+): Promise<{ quantity: number; fromSymbol: string; toSymbol: string }> {
+  const body = await request(
+    '/api/units/convert',
+    { method: 'POST', body: JSON.stringify(input) },
+    token,
+  )
+  if (
+    typeof body.quantity !== 'number' ||
+    typeof body.fromSymbol !== 'string' ||
+    typeof body.toSymbol !== 'string'
+  ) {
+    throw new Error('The API returned an invalid conversion result.')
+  }
+  return {
+    quantity: body.quantity,
+    fromSymbol: body.fromSymbol,
+    toSymbol: body.toSymbol,
+  }
+}
+
+export async function getItems(
+  token: string,
+  options: { search?: string; includeInactive?: boolean } = {},
+): Promise<InventoryItem[]> {
+  const query = new URLSearchParams({ limit: '100' })
+  if (options.search) query.set('search', options.search)
+  if (options.includeInactive) query.set('active', 'false')
+  const body = await request(`/api/items?${query.toString()}`, {}, token)
+  return readArray(body, 'items').map(readItem)
+}
+
+export async function createItem(
+  token: string,
+  input: {
+    sku: string
+    name: string
+    description?: string
+    barcode?: string
+    unit: string
+    categoryId?: string
+    unitId?: string
+  },
+) {
+  const body = await request(
+    '/api/items',
+    { method: 'POST', body: JSON.stringify(input) },
+    token,
+  )
+  if (!isRecord(body.item)) throw new Error('The API did not return the item.')
+  return readItem(body.item)
+}
+
+export async function updateItem(
+  token: string,
+  itemId: string,
+  input: {
+    sku?: string
+    name?: string
+    description?: string | null
+    barcode?: string | null
+    unit?: string
+    categoryId?: string | null
+    unitId?: string | null
+    isActive?: boolean
+  },
+) {
+  const body = await request(
+    `/api/items/${encodeURIComponent(itemId)}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    token,
+  )
+  if (!isRecord(body.item)) throw new Error('The API did not return the item.')
+  return readItem(body.item)
+}
+
+export async function importItemsCsv(
+  token: string,
+  fileName: string,
+  csvContent: string,
+): Promise<ImportReport> {
+  const body = await request(
+    '/api/imports/items',
+    { method: 'POST', body: JSON.stringify({ fileName, csvContent }) },
+    token,
+  )
+  if (!isRecord(body.report)) throw new Error('The API did not return an import report.')
+  const errors = body.report.errors
+  if (!Array.isArray(errors) || !errors.every(isRecord)) {
+    throw new Error('The API returned an invalid import report.')
+  }
+  return {
+    id: readString(body.report, 'id'),
+    totalRows: Number(body.report.totalRows),
+    importedRows: Number(body.report.importedRows),
+    failedRows: Number(body.report.failedRows),
+    errors: errors.map((entry) => ({
+      row: Number(entry.row),
+      ...(typeof entry.sku === 'string' ? { sku: entry.sku } : {}),
+      message: readString(entry, 'message'),
+    })),
+  }
+}
+
+export async function createPurchaseOrder(
+  token: string,
+  input: {
+    orderNumber: string
+    supplierName: string
+    lines: Array<{ itemId: string; orderedQty: number; unitCost?: number }>
+  },
+) {
+  return request(
+    '/api/purchase-orders',
+    { method: 'POST', body: JSON.stringify(input) },
+    token,
+  )
+}
+
+export async function cancelPurchaseOrder(token: string, orderId: string) {
+  return request(
+    `/api/purchase-orders/${encodeURIComponent(orderId)}/cancel`,
+    { method: 'POST' },
+    token,
+  )
+}
+
+export async function getPurchaseOrders(token: string): Promise<PurchaseOrder[]> {
+  const body = await request('/api/purchase-orders', {}, token)
+  return readArray(body, 'purchaseOrders').map((order) => {
+    const lines = readArray(order, 'lines').map((line) => {
+      if (!isRecord(line.item)) throw new Error('The API returned an incomplete purchase order.')
+      return {
+        id: readString(line, 'id'),
+        itemId: readString(line, 'itemId'),
+        orderedQty: String(line.orderedQty),
+        receivedQty: String(line.receivedQty),
+        unitCost: line.unitCost === null ? null : String(line.unitCost),
+        item: readItem(line.item),
+      }
+    })
+    return {
+      id: readString(order, 'id'),
+      orderNumber: readString(order, 'orderNumber'),
+      supplierName: readString(order, 'supplierName'),
+      status: readString(order, 'status'),
+      createdAt: readString(order, 'createdAt'),
+      lines,
+    }
+  })
+}
+
+export async function receivePurchaseOrder(
+  token: string,
+  input: {
+    purchaseOrderId: string
+    siteId: string
+    reference?: string
+    lines: Array<{ purchaseOrderLineId: string; quantity: number }>
+  },
+) {
+  return request(
+    '/api/receiving',
+    { method: 'POST', body: JSON.stringify(input) },
+    token,
+  )
+}
+
+export async function getTransfers(token: string): Promise<StockTransfer[]> {
+  const body = await request('/api/transfers', {}, token)
+  return readArray(body, 'transfers').map((transfer) => ({
+    id: readString(transfer, 'id'),
+    reference: readString(transfer, 'reference'),
+    status: readString(transfer, 'status'),
+    createdAt: readString(transfer, 'createdAt'),
+    sourceSite: readSiteSummary(transfer.sourceSite),
+    destinationSite: readSiteSummary(transfer.destinationSite),
+    lines: readArray(transfer, 'lines').map((line) => {
+      if (!isRecord(line.item)) throw new Error('The API returned an incomplete transfer.')
+      return {
+        id: readString(line, 'id'),
+        itemId: readString(line, 'itemId'),
+        quantity: String(line.quantity),
+        receivedQty: String(line.receivedQty),
+        item: readItem(line.item),
+      }
+    }),
+  }))
+}
+
+export async function createTransfer(
+  token: string,
+  input: {
+    reference: string
+    sourceSiteId: string
+    destinationSiteId: string
+    lines: Array<{ itemId: string; quantity: number }>
+  },
+) {
+  return request('/api/transfers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }, token)
+}
+
+export async function dispatchTransfer(token: string, transferId: string) {
+  return request(
+    `/api/transfers/${encodeURIComponent(transferId)}/dispatch`,
+    { method: 'POST' },
+    token,
+  )
+}
+
+export async function receiveTransfer(
+  token: string,
+  transferId: string,
+  lines: Array<{ transferLineId: string; quantity: number }>,
+) {
+  return request(
+    `/api/transfers/${encodeURIComponent(transferId)}/receive`,
+    { method: 'POST', body: JSON.stringify({ lines }) },
+    token,
+  )
+}
+
+export async function getStockCounts(token: string): Promise<StockCountRecord[]> {
+  const body = await request('/api/stock-counts', {}, token)
+  return readArray(body, 'stockCounts').map((count) => ({
+    id: readString(count, 'id'),
+    reference: readString(count, 'reference'),
+    status: readString(count, 'status'),
+    createdAt: readString(count, 'createdAt'),
+    site: readSiteSummary(count.site),
+    lines: readArray(count, 'lines').map((line) => {
+      if (!isRecord(line.item)) throw new Error('The API returned an incomplete stock count.')
+      return {
+        id: readString(line, 'id'),
+        itemId: readString(line, 'itemId'),
+        expectedQty: String(line.expectedQty),
+        countedQty: String(line.countedQty),
+        item: readItem(line.item),
+      }
+    }),
+  }))
+}
+
+export async function createStockCount(
+  token: string,
+  input: {
+    reference: string
+    siteId: string
+    lines: Array<{ itemId: string; countedQty: number }>
+  },
+) {
+  return request('/api/stock-counts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }, token)
+}
+
+export async function updateStockCountStatus(
+  token: string,
+  countId: string,
+  action: 'submit' | 'approve' | 'reject',
+) {
+  return request(
+    `/api/stock-counts/${encodeURIComponent(countId)}/${action}`,
+    { method: 'POST' },
+    token,
+  )
 }

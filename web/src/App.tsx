@@ -12,11 +12,19 @@ import {
   type WorkspaceSession,
 } from './lib/api'
 import WorkspaceModules from './WorkspaceModules'
+import InventoryModules from './InventoryModules'
 import './App.css'
 
 const SESSION_KEY = 'stockroom.session'
 
 type AuthMode = 'login' | 'register'
+type CoreWorkspacePage = Exclude<
+  WorkspacePage,
+  'overview' | 'items' | 'categories' | 'units' | 'imports' | 'receiving' | 'transfers' | 'counts'
+>
+function isCoreWorkspacePage(page: WorkspacePage): page is CoreWorkspacePage {
+  return ['users', 'organisation', 'sites', 'ledger', 'audit'].includes(page)
+}
 
 function App() {
   const [session, setSession] = useState<WorkspaceSession | null>(null)
@@ -394,45 +402,109 @@ function Dashboard({
 }: DashboardProps) {
   const [activePage, setActivePage] = useState<WorkspacePage>('overview')
   const canManage = session.user.role === 'OWNER' || session.user.role === 'ADMIN'
-  const modules = [
+  const canManageCatalog = ['OWNER', 'ADMIN', 'MANAGER'].includes(
+    session.user.role,
+  )
+  const modules: Array<{
+    name: string
+    detail: string
+    icon: string
+    page: Exclude<WorkspacePage, 'overview'>
+    adminOnly: boolean
+    catalogOnly?: boolean
+  }> = [
     {
       name: 'Users & roles',
       detail: 'Team access and permissions',
       icon: 'UR',
-      page: 'users' as const,
+      page: 'users',
       adminOnly: true,
     },
     {
       name: 'Organisation',
       detail: 'Company profile and site details',
       icon: 'OS',
-      page: 'organisation' as const,
+      page: 'organisation',
       adminOnly: true,
     },
     {
       name: 'Company & sites',
       detail: 'Manage storage locations',
       icon: 'ST',
-      page: 'sites' as const,
+      page: 'sites',
       adminOnly: false,
     },
     {
       name: 'Stock ledger',
       detail: 'Inventory movement history',
       icon: 'SL',
-      page: 'ledger' as const,
+      page: 'ledger',
       adminOnly: false,
     },
     {
       name: 'Audit trail',
       detail: 'Important workspace activity',
       icon: 'AT',
-      page: 'audit' as const,
+      page: 'audit',
       adminOnly: true,
+    },
+    {
+      name: 'Item Master',
+      detail: 'Products, SKUs and item details',
+      icon: 'IM',
+      page: 'items',
+      adminOnly: false,
+    },
+    {
+      name: 'Categories',
+      detail: 'Organise products',
+      icon: 'CT',
+      page: 'categories',
+      adminOnly: false,
+      catalogOnly: true,
+    },
+    {
+      name: 'Units',
+      detail: 'Units and conversions',
+      icon: 'UN',
+      page: 'units',
+      adminOnly: false,
+      catalogOnly: true,
+    },
+    {
+      name: 'Data Loader',
+      detail: 'CSV item imports',
+      icon: 'DL',
+      page: 'imports',
+      adminOnly: false,
+      catalogOnly: true,
+    },
+    {
+      name: 'Receiving',
+      detail: 'Purchase orders and receipts',
+      icon: 'RC',
+      page: 'receiving',
+      adminOnly: false,
+    },
+    {
+      name: 'Transfers',
+      detail: 'Dispatch and receive stock',
+      icon: 'TR',
+      page: 'transfers',
+      adminOnly: false,
+    },
+    {
+      name: 'Stock Counts',
+      detail: 'Reconcile physical quantities',
+      icon: 'SC',
+      page: 'counts',
+      adminOnly: false,
     },
   ]
   const availableModules = modules.filter(
-    (module) => !module.adminOnly || canManage,
+    (module) =>
+      (!module.adminOnly || canManage) &&
+      (!('catalogOnly' in module) || !module.catalogOnly || canManageCatalog),
   )
   const pageTitle =
     activePage === 'overview'
@@ -610,7 +682,7 @@ function Dashboard({
                 </div>
               </section>
             </>
-          ) : (
+          ) : isCoreWorkspacePage(activePage) ? (
             <WorkspaceModules
               key={activePage}
               page={activePage}
@@ -618,6 +690,12 @@ function Dashboard({
               onOrganisationUpdated={(organisation) =>
                 onOrganisationUpdated(organisation)
               }
+            />
+          ) : (
+            <InventoryModules
+              key={activePage}
+              page={activePage}
+              session={session}
             />
           )}
           <footer className="dashboard-footer">

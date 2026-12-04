@@ -25,7 +25,10 @@ import {
 } from './lib/api'
 import './WorkspaceModules.css'
 
-type ModulePage = Exclude<WorkspacePage, 'overview'>
+type ModulePage = Exclude<
+  WorkspacePage,
+  'overview' | 'items' | 'categories' | 'units' | 'imports' | 'receiving' | 'transfers' | 'counts'
+>
 
 type WorkspaceModulesProps = {
   page: ModulePage

@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -28,6 +27,28 @@ enum StockDirection {
   OUT
 }
 
+enum PurchaseOrderStatus {
+  OPEN
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum TransferStatus {
+  DRAFT
+  IN_TRANSIT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum StockCountStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
 model Company {
   id        String   @id @default(uuid())
   name      String
@@ -35,11 +56,19 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  memberships Membership[]
-  sites       Site[]
-  items       Item[]
-  movements   StockMovement[]
-  auditLogs   AuditLog[]
+  memberships    Membership[]
+  sites          Site[]
+  items          Item[]
+  movements      StockMovement[]
+  auditLogs      AuditLog[]
+  categories     Category[]
+  units          Unit[]
+  conversions    UnitConversion[]
+  purchaseOrders PurchaseOrder[]
+  receipts       GoodsReceipt[]
+  transfers      StockTransfer[]
+  stockCounts    StockCount[]
+  imports        ItemImport[]
 }
 
 model User {
@@ -52,7 +81,7 @@ model User {
 
   memberships Membership[]
   movements   StockMovement[]
-  auditLogs   AuditLog[] @relation("AuditActor")
+  auditLogs   AuditLog[]      @relation("AuditActor")
 }
 
 model Membership {
@@ -63,9 +92,9 @@ model Membership {
   isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
 
-  company  Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sessions AuthSession[]
+  company    Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions   AuthSession[]
   siteAccess MembershipSiteAccess[]
 
   @@unique([companyId, userId])
@@ -112,9 +141,13 @@ model Site {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  movements StockMovement[]
-  memberAccess MembershipSiteAccess[]
+  company           Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  movements         StockMovement[]
+  memberAccess      MembershipSiteAccess[]
+  receipts          GoodsReceipt[]
+  outgoingTransfers StockTransfer[]        @relation("TransferSource")
+  incomingTransfers StockTransfer[]        @relation("TransferDestination")
+  stockCounts       StockCount[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -135,6 +168,8 @@ model MembershipSiteAccess {
 model Item {
   id          String   @id @default(uuid())
   companyId   String
+  categoryId  String?
+  unitId      String?
   sku         String
   name        String
   description String?
@@ -144,12 +179,20 @@ model Item {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  movements StockMovement[]
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category        Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  unitDefinition  Unit?               @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  movements       StockMovement[]
+  purchaseLines   PurchaseOrderLine[]
+  receiptLines    GoodsReceiptLine[]
+  transferLines   StockTransferLine[]
+  stockCountLines StockCountLine[]
 
   @@unique([companyId, sku])
   @@index([companyId])
   @@index([companyId, name])
+  @@index([categoryId])
+  @@index([unitId])
 }
 
 model StockMovement {
@@ -176,4 +219,209 @@ model StockMovement {
   @@index([companyId, siteId, itemId])
   @@index([companyId, itemId, createdAt])
   @@index([referenceType, referenceId])
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   Item[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+}
+
+model Unit {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  symbol    String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items           Item[]
+  fromConversions UnitConversion[] @relation("ConversionFrom")
+  toConversions   UnitConversion[] @relation("ConversionTo")
+
+  @@unique([companyId, name])
+  @@unique([companyId, symbol])
+  @@index([companyId])
+}
+
+model UnitConversion {
+  id         String   @id @default(uuid())
+  companyId  String
+  fromUnitId String
+  toUnitId   String
+  factor     Decimal  @db.Decimal(18, 8)
+  createdAt  DateTime @default(now())
+
+  company  Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fromUnit Unit    @relation("ConversionFrom", fields: [fromUnitId], references: [id], onDelete: Cascade)
+  toUnit   Unit    @relation("ConversionTo", fields: [toUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, fromUnitId, toUnitId])
+  @@index([companyId])
+}
+
+model PurchaseOrder {
+  id           String              @id @default(uuid())
+  companyId    String
+  orderNumber  String
+  supplierName String
+  status       PurchaseOrderStatus @default(OPEN)
+  createdById  String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  company  Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines    PurchaseOrderLine[]
+  receipts GoodsReceipt[]
+
+  @@unique([companyId, orderNumber])
+  @@index([companyId, status, createdAt])
+}
+
+model PurchaseOrderLine {
+  id              String   @id @default(uuid())
+  purchaseOrderId String
+  itemId          String
+  orderedQty      Decimal  @db.Decimal(14, 3)
+  receivedQty     Decimal  @default(0) @db.Decimal(14, 3)
+  unitCost        Decimal? @db.Decimal(14, 4)
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  item          Item               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  receiptLines  GoodsReceiptLine[]
+
+  @@unique([purchaseOrderId, itemId])
+  @@index([itemId])
+}
+
+model GoodsReceipt {
+  id              String   @id @default(uuid())
+  companyId       String
+  purchaseOrderId String?
+  siteId          String
+  receivedById    String?
+  reference       String?
+  createdAt       DateTime @default(now())
+
+  company       Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  site          Site               @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  lines         GoodsReceiptLine[]
+
+  @@index([companyId, createdAt])
+  @@index([siteId])
+}
+
+model GoodsReceiptLine {
+  id                  String  @id @default(uuid())
+  goodsReceiptId      String
+  purchaseOrderLineId String?
+  itemId              String
+  quantity            Decimal @db.Decimal(14, 3)
+
+  goodsReceipt      GoodsReceipt       @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  purchaseOrderLine PurchaseOrderLine? @relation(fields: [purchaseOrderLineId], references: [id], onDelete: SetNull)
+  item              Item               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+}
+
+model StockTransfer {
+  id                String         @id @default(uuid())
+  companyId         String
+  reference         String
+  sourceSiteId      String
+  destinationSiteId String
+  status            TransferStatus @default(DRAFT)
+  createdById       String?
+  dispatchedAt      DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sourceSite      Site                @relation("TransferSource", fields: [sourceSiteId], references: [id], onDelete: Restrict)
+  destinationSite Site                @relation("TransferDestination", fields: [destinationSiteId], references: [id], onDelete: Restrict)
+  lines           StockTransferLine[]
+
+  @@unique([companyId, reference])
+  @@index([companyId, status, createdAt])
+  @@index([sourceSiteId])
+  @@index([destinationSiteId])
+}
+
+model StockTransferLine {
+  id          String  @id @default(uuid())
+  transferId  String
+  itemId      String
+  quantity    Decimal @db.Decimal(14, 3)
+  receivedQty Decimal @default(0) @db.Decimal(14, 3)
+
+  transfer StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  item     Item          @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, itemId])
+  @@index([itemId])
+}
+
+model StockCount {
+  id           String           @id @default(uuid())
+  companyId    String
+  siteId       String
+  reference    String
+  status       StockCountStatus @default(DRAFT)
+  createdById  String?
+  approvedById String?
+  submittedAt  DateTime?
+  approvedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site    Site             @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  lines   StockCountLine[]
+
+  @@unique([companyId, reference])
+  @@index([companyId, status, createdAt])
+  @@index([siteId])
+}
+
+model StockCountLine {
+  id           String  @id @default(uuid())
+  stockCountId String
+  itemId       String
+  expectedQty  Decimal @db.Decimal(14, 3)
+  countedQty   Decimal @db.Decimal(14, 3)
+
+  stockCount StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  item       Item       @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([stockCountId, itemId])
+  @@index([itemId])
+}
+
+model ItemImport {
+  id           String   @id @default(uuid())
+  companyId    String
+  importedById String?
+  fileName     String?
+  totalRows    Int
+  importedRows Int
+  failedRows   Int
+  errors       Json
+  createdAt    DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
 }

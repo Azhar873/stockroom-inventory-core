@@ -6,6 +6,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
+import { createInventoryRouter } from "./inventory";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -26,7 +27,7 @@ const adapter = new PrismaPg({ connectionString: databaseUrl });
 const prisma = new PrismaClient({ adapter });
 
 app.use(cors({ origin: "http://localhost:5173" }));
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 
 type AuthContext = {
   userId: string;
@@ -263,11 +264,11 @@ function isUniqueConstraintError(error: unknown) {
 }
 
 const rolePermissions: Record<string, string[]> = {
-  OWNER: ["users:read", "users:write", "organisation:read", "organisation:write", "sites:read", "sites:write", "ledger:read", "ledger:write", "audit:read"],
-  ADMIN: ["users:read", "users:write", "organisation:read", "organisation:write", "sites:read", "sites:write", "ledger:read", "ledger:write", "audit:read"],
-  MANAGER: ["sites:read", "sites:write", "ledger:read", "ledger:write"],
-  STAFF: ["sites:read", "ledger:read", "ledger:write"],
-  VIEWER: ["sites:read", "ledger:read"],
+  OWNER: ["users:read", "users:write", "organisation:read", "organisation:write", "sites:read", "sites:write", "ledger:read", "ledger:write", "audit:read", "items:read", "items:write", "catalog:write", "imports:read", "imports:write", "receiving:read", "receiving:write", "transfers:read", "transfers:write", "transfers:dispatch", "transfers:receive", "counts:read", "counts:write", "counts:approve"],
+  ADMIN: ["users:read", "users:write", "organisation:read", "organisation:write", "sites:read", "sites:write", "ledger:read", "ledger:write", "audit:read", "items:read", "items:write", "catalog:write", "imports:read", "imports:write", "receiving:read", "receiving:write", "transfers:read", "transfers:write", "transfers:dispatch", "transfers:receive", "counts:read", "counts:write", "counts:approve"],
+  MANAGER: ["sites:read", "sites:write", "ledger:read", "ledger:write", "items:read", "items:write", "catalog:write", "imports:read", "imports:write", "receiving:read", "receiving:write", "transfers:read", "transfers:write", "transfers:dispatch", "transfers:receive", "counts:read", "counts:write", "counts:approve"],
+  STAFF: ["sites:read", "ledger:read", "ledger:write", "items:read", "receiving:read", "receiving:write", "transfers:read", "transfers:write", "transfers:dispatch", "transfers:receive", "counts:read", "counts:write"],
+  VIEWER: ["sites:read", "ledger:read", "items:read", "receiving:read", "transfers:read", "counts:read"],
 };
 
 function requirePermission(permission: string) {
@@ -1189,15 +1190,6 @@ app.patch(
   },
 );
 
-app.get("/api/items", authenticate, async (req, res) => {
-  const items = await prisma.item.findMany({
-    where: { companyId: req.auth!.companyId, isActive: true },
-    orderBy: { name: "asc" },
-    select: { id: true, sku: true, name: true, unit: true },
-  });
-  return res.status(200).json({ success: true, items });
-});
-
 app.get("/api/ledger", authenticate, requirePermission("ledger:read"), async (req, res) => {
   const requestedLimit = Number(req.query.limit);
   const requestedOffset = Number(req.query.offset);
@@ -1313,6 +1305,37 @@ app.post(
           throw new Error("The selected site or item is unavailable");
         }
 
+        if (input.direction === "OUT") {
+          const [incoming, outgoing] = await Promise.all([
+            tx.stockMovement.aggregate({
+              where: {
+                companyId: req.auth!.companyId,
+                siteId: site.id,
+                itemId: item.id,
+                direction: "IN",
+              },
+              _sum: { quantity: true },
+            }),
+            tx.stockMovement.aggregate({
+              where: {
+                companyId: req.auth!.companyId,
+                siteId: site.id,
+                itemId: item.id,
+                direction: "OUT",
+              },
+              _sum: { quantity: true },
+            }),
+          ]);
+          const balance = (incoming._sum.quantity ?? new Prisma.Decimal(0)).minus(
+            outgoing._sum.quantity ?? new Prisma.Decimal(0),
+          );
+          if (balance.lessThan(input.quantity)) {
+            throw new Error(
+              `Insufficient stock; available quantity is ${balance.toString()}`,
+            );
+          }
+        }
+
         const created = await tx.stockMovement.create({
           data: {
             companyId: req.auth!.companyId,
@@ -1331,7 +1354,7 @@ app.post(
             site: { select: { id: true, name: true, code: true } },
             item: { select: { id: true, sku: true, name: true, unit: true } },
           },
-        });
+        }, { isolationLevel: "Serializable" });
 
         await recordAudit(tx, {
           companyId: req.auth!.companyId,
@@ -1364,6 +1387,12 @@ app.post(
           message: error.message,
         });
       }
+      if (error instanceof Error && error.message.startsWith("Insufficient stock")) {
+        return res.status(409).json({
+          success: false,
+          message: error.message,
+        });
+      }
       console.error("Stock movement error:", error);
       return res.status(500).json({
         success: false,
@@ -1392,6 +1421,12 @@ app.get(
     });
     return res.status(200).json({ success: true, logs });
   },
+);
+
+app.use(
+  "/api",
+  authenticate,
+  createInventoryRouter({ prisma, requirePermission }),
 );
 
 app.use((req, res) => {
