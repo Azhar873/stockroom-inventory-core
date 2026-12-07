@@ -1,18 +1,18 @@
 import { Worker } from "bullmq";
-import IORedis from "ioredis";
+import { Redis } from "ioredis";
 import type { PrismaClient } from "@prisma/client";
 import {
   ITEM_IMPORT_QUEUE,
   type ItemImportJobData,
-} from "./itemImportQueue";
+} from "./itemImportQueue.js";
 import {
   ItemImportValidationError,
   processItemImport,
-} from "./itemImportService";
+} from "./itemImportService.js";
 
 export function createItemImportConsumer(prisma: PrismaClient, redisUrl: string) {
-  const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-  connection.on("error", (error) => {
+  const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+  connection.on("error", (error: Error) => {
     console.error("BullMQ item import worker connection error:", error);
   });
   const worker = new Worker<ItemImportJobData>(

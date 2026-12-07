@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import type { ItemImportJobData } from "./itemImportQueue";
+import type { ItemImportJobData } from "./itemImportQueue.js";
 
 export type ItemImportStatus =
   | "QUEUED"

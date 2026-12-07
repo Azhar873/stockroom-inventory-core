@@ -8,8 +8,8 @@ import {
   type StockMovementType,
 } from "@prisma/client";
 import { z } from "zod";
-import type { ItemImportJobData } from "./itemImportQueue";
-import { storedRows } from "./itemImportService";
+import type { ItemImportJobData } from "./itemImportQueue.js";
+import { storedRows } from "./itemImportService.js";
 
 type InventoryDependencies = {
   prisma: PrismaClient;
@@ -99,6 +99,11 @@ function isUniqueConstraintError(error: unknown) {
     "code" in error &&
     error.code === "P2002"
   );
+}
+
+function routeParam(req: Parameters<RequestHandler>[0], name: string): string {
+  const value = req.params[name];
+  return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
 
 function decimal(value: number) {
@@ -219,7 +224,7 @@ async function createMovement(
       referenceType: input.referenceType,
       referenceId: input.referenceId,
       idempotencyKey: input.idempotencyKey,
-      notes: input.notes,
+      notes: input.notes ?? null,
       performedById: input.userId,
     },
   });
@@ -282,13 +287,16 @@ export function createInventoryRouter({
     }
     try {
       const category = await prisma.category.findFirst({
-        where: { id: req.params.categoryId, companyId: req.auth!.companyId },
+        where: { id: routeParam(req, "categoryId"), companyId: req.auth!.companyId },
       });
       if (!category) return res.status(404).json({ success: false, message: "Category not found" });
       const updated = await prisma.$transaction(async (tx) => {
         const result = await tx.category.update({
           where: { id: category.id },
-          data: validation.data,
+          data: {
+            ...(validation.data.name !== undefined ? { name: validation.data.name } : {}),
+            ...(validation.data.isActive !== undefined ? { isActive: validation.data.isActive } : {}),
+          },
         });
         await writeAudit(tx, {
           companyId: req.auth!.companyId,
@@ -366,13 +374,17 @@ export function createInventoryRouter({
     }
     try {
       const existing = await prisma.unit.findFirst({
-        where: { id: req.params.unitId, companyId: req.auth!.companyId },
+        where: { id: routeParam(req, "unitId"), companyId: req.auth!.companyId },
       });
       if (!existing) return res.status(404).json({ success: false, message: "Unit not found" });
       const unit = await prisma.$transaction(async (tx) => {
         const updated = await tx.unit.update({
           where: { id: existing.id },
-          data: validation.data,
+          data: {
+            ...(validation.data.name !== undefined ? { name: validation.data.name } : {}),
+            ...(validation.data.symbol !== undefined ? { symbol: validation.data.symbol } : {}),
+            ...(validation.data.isActive !== undefined ? { isActive: validation.data.isActive } : {}),
+          },
         });
         await writeAudit(tx, {
           companyId: req.auth!.companyId,
@@ -551,7 +563,12 @@ export function createInventoryRouter({
         }
         const created = await tx.item.create({
           data: {
-            ...input,
+            sku: input.sku,
+            name: input.name,
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.barcode !== undefined ? { barcode: input.barcode } : {}),
+            ...(input.unitId !== undefined ? { unitId: input.unitId } : {}),
+            ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
             unit,
             companyId: req.auth!.companyId,
           },
@@ -590,7 +607,7 @@ export function createInventoryRouter({
     }
     try {
       const existing = await prisma.item.findFirst({
-        where: { id: req.params.itemId, companyId: req.auth!.companyId },
+        where: { id: routeParam(req, "itemId"), companyId: req.auth!.companyId },
       });
       if (!existing) return res.status(404).json({ success: false, message: "Item not found" });
       const input = validation.data;
@@ -611,7 +628,16 @@ export function createInventoryRouter({
         }
         const updated = await tx.item.update({
           where: { id: existing.id },
-          data: { ...input, ...(unit !== undefined ? { unit } : {}) },
+          data: {
+            ...(input.sku !== undefined ? { sku: input.sku } : {}),
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.barcode !== undefined ? { barcode: input.barcode } : {}),
+            ...(input.unitId !== undefined ? { unitId: input.unitId } : {}),
+            ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+            ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+            ...(unit !== undefined ? { unit } : {}),
+          },
           include: {
             category: { select: { id: true, name: true } },
             unitDefinition: { select: { id: true, name: true, symbol: true } },
@@ -668,7 +694,7 @@ export function createInventoryRouter({
           data: {
             companyId,
             importedById: req.auth!.userId,
-            fileName: validation.data.fileName,
+            fileName: validation.data.fileName ?? null,
             sourceHash,
             status: "QUEUED",
             totalRows: 0,
@@ -758,7 +784,7 @@ export function createInventoryRouter({
 
   router.get("/imports/items/:importId", requirePermission("imports:read"), async (req, res) => {
     const importRecord = await prisma.itemImport.findFirst({
-      where: { id: req.params.importId, companyId: req.auth!.companyId },
+      where: { id: routeParam(req, "importId"), companyId: req.auth!.companyId },
     });
     if (!importRecord) {
       return res.status(404).json({ success: false, message: "Import report not found" });
@@ -797,7 +823,7 @@ export function createInventoryRouter({
 
   router.post("/purchase-orders/:orderId/cancel", requirePermission("receiving:write"), async (req, res) => {
     const order = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.orderId, companyId: req.auth!.companyId },
+      where: { id: routeParam(req, "orderId"), companyId: req.auth!.companyId },
     });
     if (!order) return res.status(404).json({ success: false, message: "Purchase order not found" });
     if (order.status === "RECEIVED" || order.status === "CANCELLED") {
@@ -854,9 +880,9 @@ export function createInventoryRouter({
             createdById: req.auth!.userId,
             lines: {
               create: validation.data.lines.map((line) => ({
-                itemId: line.itemId,
+                item: { connect: { id: line.itemId } },
                 orderedQty: decimal(line.orderedQty),
-                unitCost: line.unitCost === undefined ? undefined : new Prisma.Decimal(line.unitCost),
+                ...(line.unitCost !== undefined ? { unitCost: new Prisma.Decimal(line.unitCost) } : {}),
               })),
             },
           },
@@ -916,11 +942,11 @@ export function createInventoryRouter({
             purchaseOrderId: order.id,
             siteId: site.id,
             receivedById: req.auth!.userId,
-            reference: validation.data.reference,
+            reference: validation.data.reference ?? null,
             lines: {
               create: receiptLines.map(({ quantity, orderLine }) => ({
-                purchaseOrderLineId: orderLine.id,
-                itemId: orderLine.itemId,
+                purchaseOrderLine: { connect: { id: orderLine.id } },
+                item: { connect: { id: orderLine.itemId } },
                 quantity: decimal(quantity),
               })),
             },
@@ -1044,7 +1070,7 @@ export function createInventoryRouter({
     try {
       const transfer = await prisma.$transaction(async (tx) => {
         const current = await tx.stockTransfer.findFirst({
-          where: { id: req.params.transferId, companyId: req.auth!.companyId },
+          where: { id: routeParam(req, "transferId"), companyId: req.auth!.companyId },
           include: { lines: true },
         });
         if (!current || current.status !== "DRAFT") throw new Error("Only draft transfers can be dispatched");
@@ -1105,7 +1131,7 @@ export function createInventoryRouter({
     try {
       const transfer = await prisma.$transaction(async (tx) => {
         const current = await tx.stockTransfer.findFirst({
-          where: { id: req.params.transferId, companyId: req.auth!.companyId },
+          where: { id: routeParam(req, "transferId"), companyId: req.auth!.companyId },
           include: { lines: true },
         });
         if (!current || !["IN_TRANSIT", "PARTIALLY_RECEIVED"].includes(current.status)) {
@@ -1235,7 +1261,7 @@ export function createInventoryRouter({
 
   router.post("/stock-counts/:countId/submit", requirePermission("counts:write"), async (req, res) => {
     const count = await prisma.stockCount.findFirst({
-      where: { id: req.params.countId, companyId: req.auth!.companyId },
+      where: { id: routeParam(req, "countId"), companyId: req.auth!.companyId },
     });
     if (!count) return res.status(404).json({ success: false, message: "Stock count not found" });
     if (count.status !== "DRAFT") return res.status(409).json({ success: false, message: "Only draft counts can be submitted" });
@@ -1261,7 +1287,7 @@ export function createInventoryRouter({
     try {
       const count = await prisma.$transaction(async (tx) => {
         const current = await tx.stockCount.findFirst({
-          where: { id: req.params.countId, companyId: req.auth!.companyId },
+          where: { id: routeParam(req, "countId"), companyId: req.auth!.companyId },
           include: { lines: true },
         });
         if (!current || current.status !== "SUBMITTED") throw new Error("Only submitted counts can be approved");
@@ -1317,7 +1343,7 @@ export function createInventoryRouter({
 
   router.post("/stock-counts/:countId/reject", requirePermission("counts:approve"), async (req, res) => {
     const count = await prisma.stockCount.findFirst({
-      where: { id: req.params.countId, companyId: req.auth!.companyId },
+      where: { id: routeParam(req, "countId"), companyId: req.auth!.companyId },
     });
     if (!count) return res.status(404).json({ success: false, message: "Stock count not found" });
     if (count.status !== "SUBMITTED") return res.status(409).json({ success: false, message: "Only submitted counts can be rejected" });
