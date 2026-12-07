@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
-import { PrismaClient, type Prisma } from "@prisma/client";
+import { PrismaClient, Prisma } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
@@ -15,15 +15,17 @@ const PORT = Number(process.env.PORT) || 4000;
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000;
 
 const databaseUrl = process.env.DATABASE_URL;
-const jwtSecret = process.env.JWT_SECRET;
+const configuredJwtSecret = process.env.JWT_SECRET;
 
 if (!databaseUrl) {
-  throw new Error("DATABASE_URL is missing in .env");
+  throw new Error("DATABASE_URL is missing");
 }
 
-if (!jwtSecret) {
-  throw new Error("JWT_SECRET is missing in .env");
+if (!configuredJwtSecret) {
+  throw new Error("JWT_SECRET is missing");
 }
+
+const jwtSecret: string = configuredJwtSecret;
 
 const adapter = new PrismaPg({ connectionString: databaseUrl });
 const prisma = new PrismaClient({ adapter });
@@ -862,7 +864,7 @@ app.patch(
     try {
       const existing = await prisma.membership.findFirst({
         where: {
-          id: req.params.membershipId,
+          id: membershipId,
           companyId: req.auth!.companyId,
         },
         include: {
@@ -1110,6 +1112,7 @@ app.post(
         const created = await tx.site.create({
           data: {
             ...validation.data,
+            address: validation.data.address ?? null,
             code: validation.data.code.toUpperCase(),
             companyId: req.auth!.companyId,
           },
@@ -1172,6 +1175,9 @@ app.patch(
           where: { id: existing.id },
           data: {
             ...validation.data,
+            ...(validation.data.address !== undefined
+              ? { address: validation.data.address }
+              : {}),
             ...(validation.data.code
               ? { code: validation.data.code.toUpperCase() }
               : {}),
@@ -1369,11 +1375,11 @@ app.post(
             idempotencyKey: input.idempotencyKey,
             notes: input.notes,
           },
-          include: {
+           include: {
             site: { select: { id: true, name: true, code: true } },
             item: { select: { id: true, sku: true, name: true, unit: true } },
           },
-        }, { isolationLevel: "Serializable" });
+        });
 
         await recordAudit(tx, {
           companyId: req.auth!.companyId,
@@ -1384,7 +1390,7 @@ app.post(
           summary: `${created.movementType} ${created.quantity.toString()} ${item.unit} of ${item.sku} at ${site.code}`,
         });
         return created;
-      });
+      }, { isolationLevel: "Serializable" });
 
       return res.status(201).json({ success: true, movement });
     } catch (error) {
