@@ -351,7 +351,9 @@
   top: 0;
   display: flex;
   height: 100vh;
+  height: 100dvh;
   flex-direction: column;
+  overflow: hidden;
   padding: 27px 15px 15px;
   border-right: 1px solid #eeedf3;
   background: #fff;
@@ -419,7 +421,13 @@
 
 .side-nav {
   display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-content: start;
   gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .nav-section-label {
@@ -923,6 +931,7 @@
   .sidebar {
     position: static;
     height: auto;
+    overflow: visible;
     padding: 15px 16px 9px;
     border-right: 0;
     border-bottom: 1px solid #eeedf3;
@@ -940,14 +949,23 @@
 
   .side-nav {
     display: flex;
+    min-height: auto;
+    flex: 0 0 auto;
     gap: 5px;
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .side-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .nav-link {
     min-height: 36px;
     flex: 0 0 auto;
     padding: 0 9px;
+    white-space: nowrap;
   }
 
   .nav-button {
