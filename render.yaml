@@ -30,7 +30,7 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_API_URL
-        value: https://stockroom-api-pnpg.onrender.com
+        value: https://stockroom-api-onpg.onrender.com
     routes:
       - type: rewrite
         source: /*
