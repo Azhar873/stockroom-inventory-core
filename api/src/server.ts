@@ -6,9 +6,9 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
-import { createInventoryRouter } from "./inventory";
-import { createItemImportQueue } from "./itemImportQueue";
-import { createItemImportConsumer } from "./itemImportConsumer";
+import { createInventoryRouter } from "./inventory.js";
+import { createItemImportQueue } from "./itemImportQueue.js";
+import { createItemImportConsumer } from "./itemImportConsumer.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
