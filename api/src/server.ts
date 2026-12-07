@@ -861,6 +861,17 @@ app.patch(
     }
 
     const input = validation.data;
+    const membershipId = Array.isArray(req.params.membershipId)
+      ? req.params.membershipId[0]
+      : req.params.membershipId;
+
+    if (!membershipId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid membership ID",
+      });
+    }
+
     try {
       const existing = await prisma.membership.findFirst({
         where: {
@@ -1159,8 +1170,19 @@ app.patch(
       });
     }
 
+    const siteId = Array.isArray(req.params.siteId)
+      ? req.params.siteId[0]
+      : req.params.siteId;
+
+    if (!siteId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid site ID",
+      });
+    }
+
     const existing = await prisma.site.findFirst({
-      where: { id: req.params.siteId, companyId: req.auth!.companyId },
+      where: { id: siteId, companyId: req.auth!.companyId },
     });
     if (!existing) {
       return res.status(404).json({
@@ -1174,12 +1196,17 @@ app.patch(
         const updated = await tx.site.update({
           where: { id: existing.id },
           data: {
-            ...validation.data,
+            ...(validation.data.name !== undefined
+              ? { name: validation.data.name }
+              : {}),
+            ...(validation.data.code !== undefined
+              ? { code: validation.data.code.toUpperCase() }
+              : {}),
             ...(validation.data.address !== undefined
               ? { address: validation.data.address }
               : {}),
-            ...(validation.data.code
-              ? { code: validation.data.code.toUpperCase() }
+            ...(validation.data.isActive !== undefined
+              ? { isActive: validation.data.isActive }
               : {}),
           },
         });
@@ -1370,10 +1397,10 @@ app.post(
             movementType: input.movementType,
             direction: input.direction,
             quantity: input.quantity,
-            referenceType: input.referenceType,
-            referenceId: input.referenceId,
-            idempotencyKey: input.idempotencyKey,
-            notes: input.notes,
+            referenceType: input.referenceType ?? null,
+            referenceId: input.referenceId ?? null,
+            idempotencyKey: input.idempotencyKey ?? null,
+            notes: input.notes ?? null,
           },
            include: {
             site: { select: { id: true, name: true, code: true } },
