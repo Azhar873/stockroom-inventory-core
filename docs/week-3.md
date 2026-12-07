@@ -1,0 +1,51 @@
+# Week 3: Receiving, Transfers and Counts
+
+**Dates:** 8 Dec to 14 Dec
+
+## Step 1: Receiving Against a Purchase Order
+
+Allow partial receipts against a purchase order, and reject any receipt that would exceed the ordered quantity.
+
+### Done when
+
+- [ ] Receiving 3 of 5 ordered units saves successfully and shows 2 units still open on the order.
+- [ ] A receipt that would take the total above the ordered quantity returns an API error.
+- [ ] A test covers both a partial receipt and an over-receipt attempt.
+
+**Start here:** Review the purchase-order section of the BRD and write down the rule for partial receipts. Then create a purchase-order table in Prisma with ordered-quantity and received-quantity fields.
+
+## Step 2: Two-Step Stock Transfers
+
+Transfers move through dispatched and received states. Show stock in transit while dispatched, and reject invalid state changes through the API.
+
+### Done when
+
+- [ ] A transfer moves from dispatched to received, and stock in transit decreases by the same amount.
+- [ ] Trying to receive a transfer that was never dispatched returns an API error.
+- [ ] Stock in transit is shown on screen or in an API response while the transfer is dispatched.
+
+**Start here:** Write down the allowed transfer states: draft, dispatched, and received. Then add a status field to the transfer table in Prisma with those three values.
+
+## Step 3: Stock Counts and Approval
+
+Record counted quantities. Differences must wait for approval and only become stock adjustments after approval.
+
+### Done when
+
+- [ ] A count with a difference creates a pending record and does not move stock yet.
+- [ ] Approving the count creates an adjustment movement in the ledger.
+- [ ] A count with no difference needs no approval and creates no adjustment.
+
+**Start here:** Create a count table in Prisma with fields for item, site, counted quantity, system quantity, and status. Set the status to pending when the difference is not zero.
+
+## Step 4: Company Data Isolation and Client-Specific BRD Requirements
+
+Prove with an automated test that a user cannot read another company's stock, and verify each client-specific BRD requirement.
+
+### Done when
+
+- [ ] The automated test creates stock for two companies and logs in as a user from one company.
+- [ ] That user's request for the other company's stock returns no data or an access error, and the test passes.
+- [ ] Each client-specific BRD requirement is checked off against a test or screen.
+
+**Start here:** Write one test for the company-isolation check. Create two test companies with one item each, then call the stock endpoint as a user from Company A and expect Company B's item to be absent.
