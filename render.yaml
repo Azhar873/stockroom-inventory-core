@@ -20,7 +20,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: WEB_ORIGIN
-        value: stockroom-web.onrender.com
+        value: https://stockroom-web-gxai.onrender.com
 
   - type: web
     name: stockroom-web
