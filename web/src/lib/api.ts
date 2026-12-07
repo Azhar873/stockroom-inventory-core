@@ -193,15 +193,17 @@ export type WorkspacePage =
   | 'transfers'
   | 'counts'
 
+
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  readonly status: number
+
+  constructor(message: string, status: number) {
     super(message)
     this.name = 'ApiError'
+    this.status = status
   }
 }
+
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:4000'
