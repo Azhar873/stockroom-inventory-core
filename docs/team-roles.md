@@ -226,14 +226,14 @@ Membership deactivation is scoped to an organisation. Owners cannot remove their
 
 ## Member 2 Inventory & Operations API
 
-These authenticated endpoints use the company from the current membership; clients must not pass a company ID. Site-based operations also enforce the membership's site access. Item CSV imports are limited to 1 MB and 2,000 data rows; row errors are returned in the import report and `.xlsx` files are not supported.
+These authenticated endpoints use the company from the current membership; clients must not pass a company ID. Site-based operations also enforce the membership's site access. Item CSV imports are limited to 1 MB and 2,000 data rows; BullMQ processes imports asynchronously and persists a row-by-row report. Re-uploading identical CSV content for the same company returns the original report without importing duplicate items. `.xlsx` files are not supported.
 
 | Area | API |
 |---|---|
 | Items | `GET /api/items` (search and pagination), `POST /api/items`, `PATCH /api/items/:itemId` |
 | Categories | `GET /api/categories`, `POST /api/categories`, `PATCH /api/categories/:categoryId` |
 | Units | `GET /api/units`, `POST /api/units`, `PATCH /api/units/:unitId`, `POST /api/units/conversions`, `POST /api/units/convert` |
-| Imports | `POST /api/imports/items`, `GET /api/imports` |
+| Imports | `POST /api/imports/items` (queues a job), `GET /api/imports/items/:importId` (job status and row report), `GET /api/imports` |
 | Purchase orders | `GET /api/purchase-orders`, `POST /api/purchase-orders`, `POST /api/purchase-orders/:orderId/cancel` |
 | Receiving | `GET /api/receiving`, `POST /api/receiving` |
 | Transfers | `GET /api/transfers`, `POST /api/transfers`, `POST /api/transfers/:transferId/dispatch`, `POST /api/transfers/:transferId/receive` |

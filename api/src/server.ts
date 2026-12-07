@@ -7,6 +7,8 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { createInventoryRouter } from "./inventory";
+import { createItemImportQueue } from "./itemImportQueue";
+import { createItemImportConsumer } from "./itemImportConsumer";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -25,8 +27,25 @@ if (!jwtSecret) {
 
 const adapter = new PrismaPg({ connectionString: databaseUrl });
 const prisma = new PrismaClient({ adapter });
+const itemImportQueue = process.env.REDIS_URL
+  ? createItemImportQueue(process.env.REDIS_URL)
+  : null;
+const itemImportConsumer = process.env.REDIS_URL
+  ? createItemImportConsumer(prisma, process.env.REDIS_URL)
+  : null;
 
-app.use(cors({ origin: "http://localhost:5173" }));
+const allowedOrigins = new Set(["http://localhost:5173"]);
+if (process.env.WEB_ORIGIN) {
+  const webOrigin = process.env.WEB_ORIGIN.includes("://")
+    ? process.env.WEB_ORIGIN
+    : `https://${process.env.WEB_ORIGIN}`;
+  allowedOrigins.add(new URL(webOrigin).origin);
+}
+app.use(cors({
+  origin: (origin, callback) => {
+    callback(null, !origin || allowedOrigins.has(origin));
+  },
+}));
 app.use(express.json({ limit: "2mb" }));
 
 type AuthContext = {
@@ -1426,7 +1445,11 @@ app.get(
 app.use(
   "/api",
   authenticate,
-  createInventoryRouter({ prisma, requirePermission }),
+  createInventoryRouter({
+    prisma,
+    requirePermission,
+    ...(itemImportQueue ? { itemImportQueue: itemImportQueue.queue } : {}),
+  }),
 );
 
 app.use((req, res) => {
@@ -1444,6 +1467,8 @@ async function shutdown() {
   console.log("Shutting down StockRoom API...");
 
   server.close(async () => {
+    if (itemImportConsumer) await itemImportConsumer.close();
+    if (itemImportQueue) await itemImportQueue.close();
     await prisma.$disconnect();
     process.exit(0);
   });

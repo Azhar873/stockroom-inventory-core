@@ -7,6 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "worker": "node dist/itemImportWorker.js",
+    "prisma:migrate:deploy": "prisma migrate deploy",
     "postinstall": "prisma skills sync || exit 0"
   },
   "keywords": [],

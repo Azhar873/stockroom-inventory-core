@@ -137,10 +137,18 @@ export type StockCountRecord = {
 
 export type ImportReport = {
   id: string
+  status: 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
   totalRows: number
   importedRows: number
   failedRows: number
-  errors: Array<{ row: number; sku?: string; message: string }>
+  failureMessage: string | null
+  rows: Array<{
+    row: number
+    sku: string
+    status: 'loaded' | 'corrected' | 'skipped'
+    corrections: string[]
+    reason: string | null
+  }>
 }
 
 export type StockMovement = {
@@ -865,20 +873,62 @@ export async function importItemsCsv(
     token,
   )
   if (!isRecord(body.report)) throw new Error('The API did not return an import report.')
-  const errors = body.report.errors
-  if (!Array.isArray(errors) || !errors.every(isRecord)) {
-    throw new Error('The API returned an invalid import report.')
+  return readImportReport(body.report)
+}
+
+export async function getItemImportReport(
+  token: string,
+  importId: string,
+): Promise<ImportReport> {
+  const body = await request(
+    `/api/imports/items/${encodeURIComponent(importId)}`,
+    {},
+    token,
+  )
+  if (!isRecord(body.report)) throw new Error('The API did not return an import report.')
+  return readImportReport(body.report)
+}
+
+function readImportReport(value: Record<string, unknown>): ImportReport {
+  const status = readString(value, 'status')
+  if (
+    status !== 'QUEUED' &&
+    status !== 'PROCESSING' &&
+    status !== 'COMPLETED' &&
+    status !== 'FAILED'
+  ) {
+    throw new Error('The API returned an invalid import status.')
+  }
+  const rows = value.rows
+  if (!Array.isArray(rows) || !rows.every(isRecord)) {
+    throw new Error('The API returned an invalid row report.')
   }
   return {
-    id: readString(body.report, 'id'),
-    totalRows: Number(body.report.totalRows),
-    importedRows: Number(body.report.importedRows),
-    failedRows: Number(body.report.failedRows),
-    errors: errors.map((entry) => ({
-      row: Number(entry.row),
-      ...(typeof entry.sku === 'string' ? { sku: entry.sku } : {}),
-      message: readString(entry, 'message'),
-    })),
+    id: readString(value, 'id'),
+    status,
+    totalRows: Number(value.totalRows),
+    importedRows: Number(value.importedRows),
+    failedRows: Number(value.failedRows),
+    failureMessage: readNullableString(value, 'failureMessage'),
+    rows: rows.map((row) => {
+      const rowStatus = readString(row, 'status')
+      if (rowStatus !== 'loaded' && rowStatus !== 'corrected' && rowStatus !== 'skipped') {
+        throw new Error('The API returned an invalid row status.')
+      }
+      const corrections = row.corrections
+      if (!Array.isArray(corrections) || !corrections.every(
+        (correction): correction is string => typeof correction === 'string',
+      )) {
+        throw new Error('The API returned invalid row corrections.')
+      }
+      return {
+        row: Number(row.row),
+        sku: readString(row, 'sku'),
+        status: rowStatus,
+        corrections,
+        reason: readNullableString(row, 'reason'),
+      }
+    }),
   }
 }
 

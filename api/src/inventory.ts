@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { Router, type RequestHandler } from "express";
+import type { Queue } from "bullmq";
 import {
   Prisma,
   PrismaClient,
@@ -6,10 +8,13 @@ import {
   type StockMovementType,
 } from "@prisma/client";
 import { z } from "zod";
+import type { ItemImportJobData } from "./itemImportQueue";
+import { storedRows } from "./itemImportService";
 
 type InventoryDependencies = {
   prisma: PrismaClient;
   requirePermission: (permission: string) => RequestHandler;
+  itemImportQueue?: Queue<ItemImportJobData>;
 };
 
 const categorySchema = z.object({
@@ -94,53 +99,6 @@ function isUniqueConstraintError(error: unknown) {
     "code" in error &&
     error.code === "P2002"
   );
-}
-
-function csvRows(text: string): Array<{ line: number; values: string[] }> {
-  const rows: Array<{ line: number; values: string[] }> = [];
-  let values: string[] = [];
-  let value = "";
-  let quoted = false;
-  let line = 1;
-  let rowLine = 1;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index]!;
-    if (quoted) {
-      if (character === '"' && text[index + 1] === '"') {
-        value += '"';
-        index += 1;
-      } else if (character === '"') {
-        quoted = false;
-      } else {
-        value += character;
-        if (character === "\n") line += 1;
-      }
-      continue;
-    }
-
-    if (character === '"' && value.length === 0) {
-      quoted = true;
-    } else if (character === ",") {
-      values.push(value.trim());
-      value = "";
-    } else if (character === "\n" || character === "\r") {
-      if (character === "\r" && text[index + 1] === "\n") index += 1;
-      values.push(value.trim());
-      if (values.some((entry) => entry.length > 0)) rows.push({ line: rowLine, values });
-      values = [];
-      value = "";
-      line += 1;
-      rowLine = line;
-    } else {
-      value += character;
-    }
-  }
-
-  if (quoted) throw new Error("CSV contains an unclosed quoted field");
-  values.push(value.trim());
-  if (values.some((entry) => entry.length > 0)) rows.push({ line: rowLine, values });
-  return rows;
 }
 
 function decimal(value: number) {
@@ -270,6 +228,7 @@ async function createMovement(
 export function createInventoryRouter({
   prisma,
   requirePermission,
+  itemImportQueue,
 }: InventoryDependencies) {
   const router = Router();
 
@@ -687,157 +646,135 @@ export function createInventoryRouter({
       csvContent: z.string().min(1).max(1_000_000),
     }).safeParse(req.body);
     if (!validation.success) {
-      return res.status(400).json({ success: false, message: "Provide CSV content up to 1 MB", errors: validation.error.flatten() });
-    }
-    let rows: Array<{ line: number; values: string[] }>;
-    try {
-      rows = csvRows(validation.data.csvContent.replace(/^\uFEFF/, ""));
-    } catch (error) {
-      return res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Invalid CSV" });
-    }
-    if (rows.length < 2) return res.status(400).json({ success: false, message: "CSV must include a header and at least one item row" });
-    if (rows.length > 2001) return res.status(400).json({ success: false, message: "CSV is limited to 2,000 item rows" });
-
-    const headers = rows[0]!.values.map((header) => header.toLowerCase());
-    const requiredHeaders = ["sku", "name", "unit"];
-    const missing = requiredHeaders.filter((header) => !headers.includes(header));
-    if (missing.length) {
-      return res.status(400).json({ success: false, message: `Missing required columns: ${missing.join(", ")}` });
-    }
-    const indexes = new Map(headers.map((header, index) => [header, index]));
-    const errors: Array<{ row: number; sku?: string; message: string }> = [];
-    const accepted: Array<{
-      row: number;
-      sku: string;
-      name: string;
-      unit: string;
-      description: string | null;
-      barcode: string | null;
-      categoryName: string | null;
-    }> = [];
-    const seen = new Set<string>();
-
-    for (const row of rows.slice(1)) {
-      const get = (column: string) => {
-        const index = indexes.get(column);
-        return index === undefined ? "" : (row.values[index] ?? "").trim();
-      };
-      const sku = get("sku");
-      const name = get("name");
-      const unit = get("unit");
-      const rowErrors: string[] = [];
-      if (!sku || sku.length > 80) rowErrors.push("SKU is required and must be at most 80 characters");
-      if (!name || name.length < 2 || name.length > 160) rowErrors.push("Name must be 2–160 characters");
-      if (!unit || unit.length > 30) rowErrors.push("Unit is required and must be at most 30 characters");
-      const key = sku.toUpperCase();
-      if (key && seen.has(key)) rowErrors.push("Duplicate SKU in this file");
-      if (key) seen.add(key);
-      if (rowErrors.length) {
-        errors.push({ row: row.line, sku: sku || undefined, message: rowErrors.join("; ") });
-      } else {
-        accepted.push({
-          row: row.line,
-          sku,
-          name,
-          unit,
-          description: get("description") || null,
-          barcode: get("barcode") || null,
-          categoryName: get("category") || null,
-        });
-      }
-    }
-
-    if (accepted.length) {
-      const existing = await prisma.item.findMany({
-        where: {
-          companyId: req.auth!.companyId,
-          sku: { in: accepted.map((item) => item.sku), mode: "insensitive" },
-        },
-        select: { sku: true },
+      return res.status(400).json({
+        success: false,
+        message: "Provide CSV content up to 1 MB",
+        errors: validation.error.flatten(),
       });
-      const existingSkus = new Set(existing.map((item) => item.sku.toUpperCase()));
-      for (let index = accepted.length - 1; index >= 0; index -= 1) {
-        const item = accepted[index]!;
-        if (existingSkus.has(item.sku.toUpperCase())) {
-          errors.push({ row: item.row, sku: item.sku, message: "SKU already exists in this organisation" });
-          accepted.splice(index, 1);
-        }
-      }
+    }
+    if (!itemImportQueue) {
+      return res.status(503).json({ success: false, message: "Item import queue is unavailable" });
     }
 
-    try {
-      const imported = await prisma.$transaction(async (tx) => {
-        const categoryNames = [...new Set(
-          accepted.map((item) => item.categoryName).filter((name): name is string => Boolean(name)),
-        )];
-        const categories = categoryNames.length
-          ? await tx.category.findMany({
-              where: { companyId: req.auth!.companyId, isActive: true, name: { in: categoryNames, mode: "insensitive" } },
-            })
-          : [];
-        const categoryByName = new Map(categories.map((category) => [category.name.toLowerCase(), category]));
-        for (const item of accepted) {
-          if (item.categoryName && !categoryByName.has(item.categoryName.toLowerCase())) {
-            errors.push({ row: item.row, sku: item.sku, message: `Unknown category "${item.categoryName}"` });
-          }
-        }
-        const valid = accepted.filter((item) =>
-          !item.categoryName || categoryByName.has(item.categoryName.toLowerCase()),
-        );
-        if (valid.length) {
-          await tx.item.createMany({
-            data: valid.map((item) => ({
-              companyId: req.auth!.companyId,
-              sku: item.sku,
-              name: item.name,
-              unit: item.unit,
-              description: item.description,
-              barcode: item.barcode,
-              categoryId: item.categoryName
-                ? categoryByName.get(item.categoryName.toLowerCase())!.id
-                : null,
-            })),
-          });
-        }
-        const importedCount = valid.length;
-        const importRecord = await tx.itemImport.create({
+    const companyId = req.auth!.companyId;
+    const sourceHash = createHash("sha256").update(validation.data.csvContent).digest("hex");
+    let importRecord = await prisma.itemImport.findUnique({
+      where: { companyId_sourceHash: { companyId, sourceHash } },
+    });
+
+    if (!importRecord) {
+      try {
+        importRecord = await prisma.itemImport.create({
           data: {
-            companyId: req.auth!.companyId,
+            companyId,
             importedById: req.auth!.userId,
             fileName: validation.data.fileName,
-            totalRows: rows.length - 1,
-            importedRows: importedCount,
-            failedRows: errors.length,
-            errors,
+            sourceHash,
+            status: "QUEUED",
+            totalRows: 0,
+            importedRows: 0,
+            failedRows: 0,
+            errors: [],
+            rows: [],
           },
         });
-        await writeAudit(tx, {
-          companyId: req.auth!.companyId,
-          actorUserId: req.auth!.userId,
-          action: "ITEM_IMPORT_COMPLETED",
-          entityType: "ItemImport",
-          entityId: importRecord.id,
-          summary: `Imported ${importedCount} of ${rows.length - 1} items`,
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error;
+        importRecord = await prisma.itemImport.findUniqueOrThrow({
+          where: { companyId_sourceHash: { companyId, sourceHash } },
         });
-        return { importedCount, importRecord };
-      });
-      return res.status(201).json({
+      }
+    }
+
+    if (importRecord.status === "COMPLETED") {
+      return res.json({
         success: true,
         report: {
-          id: imported.importRecord.id,
-          totalRows: rows.length - 1,
-          importedRows: imported.importedCount,
-          failedRows: errors.length,
-          errors: errors.sort((left, right) => left.row - right.row),
+          id: importRecord.id,
+          status: importRecord.status,
+          totalRows: importRecord.totalRows,
+          importedRows: importRecord.importedRows,
+          failedRows: importRecord.failedRows,
+          rows: storedRows(importRecord.rows),
+          failureMessage: importRecord.failureMessage,
+        },
+      });
+    }
+
+    try {
+      if (importRecord.status === "FAILED") {
+        const previousJob = await itemImportQueue.getJob(importRecord.id);
+        if (previousJob) {
+          const previousState = await previousJob.getState();
+          if (previousState === "completed") {
+            return res.json({
+              success: true,
+              report: {
+                id: importRecord.id,
+                status: importRecord.status,
+                totalRows: importRecord.totalRows,
+                importedRows: importRecord.importedRows,
+                failedRows: importRecord.failedRows,
+                rows: storedRows(importRecord.rows),
+                failureMessage: importRecord.failureMessage,
+              },
+            });
+          }
+          if (previousState === "failed") await previousJob.remove();
+        }
+        importRecord = await prisma.itemImport.update({
+          where: { id: importRecord.id },
+          data: { status: "QUEUED", failureMessage: null },
+        });
+      }
+      await itemImportQueue.add("load-items", {
+        importId: importRecord.id,
+        companyId,
+        actorUserId: req.auth!.userId,
+        fileName: validation.data.fileName ?? null,
+        csvContent: validation.data.csvContent,
+      }, { jobId: importRecord.id });
+      return res.status(202).json({
+        success: true,
+        report: {
+          id: importRecord.id,
+          status: importRecord.status,
+          totalRows: importRecord.totalRows,
+          importedRows: importRecord.importedRows,
+          failedRows: importRecord.failedRows,
+          rows: storedRows(importRecord.rows),
+          failureMessage: null,
         },
       });
     } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        return res.status(409).json({ success: false, message: "One or more SKUs were added by another request; reload and retry the failed rows" });
-      }
-      console.error("Item import error:", error);
-      return res.status(500).json({ success: false, message: "Unable to import items" });
+      await prisma.itemImport.update({
+        where: { id: importRecord.id },
+        data: { status: "FAILED", failureMessage: "Unable to queue import job" },
+      });
+      console.error("Item import queue error:", error);
+      return res.status(503).json({ success: false, message: "Unable to queue item import" });
     }
+  });
+
+  router.get("/imports/items/:importId", requirePermission("imports:read"), async (req, res) => {
+    const importRecord = await prisma.itemImport.findFirst({
+      where: { id: req.params.importId, companyId: req.auth!.companyId },
+    });
+    if (!importRecord) {
+      return res.status(404).json({ success: false, message: "Import report not found" });
+    }
+    return res.json({
+      success: true,
+      report: {
+        id: importRecord.id,
+        status: importRecord.status,
+        totalRows: importRecord.totalRows,
+        importedRows: importRecord.importedRows,
+        failedRows: importRecord.failedRows,
+        rows: storedRows(importRecord.rows),
+        failureMessage: importRecord.failureMessage,
+      },
+    });
   });
 
   router.get("/imports", requirePermission("imports:read"), async (req, res) => {

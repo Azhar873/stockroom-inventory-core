@@ -11,6 +11,7 @@ import {
   cancelPurchaseOrder,
   dispatchTransfer,
   getCategories,
+  getItemImportReport,
   getItems,
   getPurchaseOrders,
   getSites,
@@ -160,6 +161,37 @@ export default function InventoryModules({ page, session }: InventoryModulesProp
       active = false
     }
   }, [page, reload, search, session.token])
+
+  useEffect(() => {
+    if (
+      page !== 'imports' ||
+      !report ||
+      !['QUEUED', 'PROCESSING'].includes(report.status)
+    ) return
+
+    let active = true
+    let timer: number
+    const poll = async () => {
+      try {
+        const updated = await getItemImportReport(session.token, report.id)
+        if (!active) return
+        setReport(updated)
+        if (['QUEUED', 'PROCESSING'].includes(updated.status)) {
+          timer = window.setTimeout(() => void poll(), 1000)
+        } else if (updated.status === 'COMPLETED') {
+          setNotice(`Import finished: ${updated.importedRows} loaded or corrected, ${updated.failedRows} skipped.`)
+        }
+      } catch (pollError) {
+        if (active) setError(messageOf(pollError))
+      }
+    }
+
+    timer = window.setTimeout(() => void poll(), 750)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [page, report?.id, report?.status, session.token])
 
   function refresh(message?: string) {
     setError('')
@@ -488,22 +520,26 @@ export default function InventoryModules({ page, session }: InventoryModulesProp
                 if (file.size > 1_000_000) throw new Error('CSV file must be 1 MB or smaller.')
                 const result = await importItemsCsv(session.token, file.name, await file.text())
                 setReport(result)
-                return `Import finished: ${result.importedRows} imported, ${result.failedRows} failed.`
+                return result.status === 'COMPLETED'
+                  ? `This file already has a saved report: ${result.importedRows} loaded or corrected, ${result.failedRows} skipped.`
+                  : 'Import queued. The row-by-row report will update when processing finishes.'
               })}>
                 <h2>Upload item CSV</h2>
-                <p className="import-instructions">Required columns: <code>sku,name,unit</code>. Optional columns: <code>description,barcode,category</code>. Categories must already exist. Rows with errors are skipped and listed in the report.</p>
+                <p className="import-instructions">Required columns: <code>sku,name,unit</code>. Optional columns: <code>description,barcode,category</code>. Categories must already exist. Rows are normalized where possible; invalid or duplicate rows are skipped. Re-uploading the exact same CSV returns its saved report without adding duplicate items.</p>
                 <label className="file-picker">CSV file<input name="file" type="file" accept=".csv,text/csv" required /></label>
                 <button className="primary-button module-submit" disabled={busy}>Import items</button>
               </form>
               {report && (
                 <section className="import-report">
-                  <h2>Import report</h2>
+                  <h2>Import report · {report.status.toLowerCase()}</h2>
+                  {report.failureMessage && <div className="module-error" role="alert">{report.failureMessage}</div>}
                   <div className="report-stats">
-                    <span><strong>{report.totalRows}</strong>Total rows</span>
-                    <span><strong>{report.importedRows}</strong>Imported</span>
-                    <span><strong>{report.failedRows}</strong>Failed</span>
+                    <span><strong>{report.totalRows}</strong>Data rows</span>
+                    <span><strong>{report.rows.filter((row) => row.status === 'loaded').length}</strong>Loaded</span>
+                    <span><strong>{report.rows.filter((row) => row.status === 'corrected').length}</strong>Corrected</span>
+                    <span><strong>{report.failedRows}</strong>Skipped</span>
                   </div>
-                  {report.errors.length > 0 && <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CSV row</th><th>SKU</th><th>Reason</th></tr></thead><tbody>{report.errors.map((row, index) => <tr key={`${row.row}-${index}`}><td>{row.row}</td><td>{row.sku ?? '—'}</td><td>{row.message}</td></tr>)}</tbody></table></div>}
+                  {report.rows.length > 0 && <div className="module-table-wrap"><table className="module-table"><thead><tr><th>CSV row</th><th>SKU</th><th>Result</th><th>Details</th></tr></thead><tbody>{report.rows.map((row) => <tr key={row.row}><td>{row.row}</td><td>{row.sku || '—'}</td><td>{row.status}</td><td>{row.reason ?? (row.corrections.length ? row.corrections.join(', ') : '—')}</td></tr>)}</tbody></table></div>}
                 </section>
               )}
             </section>

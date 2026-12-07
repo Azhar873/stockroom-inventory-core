@@ -1,0 +1,6 @@
+sku,name,unit,description,barcode,category
+SKU-1001,Storage Bin,pcs,Medium plastic storage bin,1000001001,
+SKU-1002,Shipping Carton,pcs,Standard shipping carton,1000001002,
+SKU-1003,Label Roll,roll,Thermal shipping labels,1000001003,
+SKU-1004,Protective Wrap,roll,Bubble protective wrap,1000001004,
+SKU-1005,Utility Gloves,pair,Reusable handling gloves,1000001005,

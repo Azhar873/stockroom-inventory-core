@@ -49,6 +49,13 @@ enum StockCountStatus {
   REJECTED
 }
 
+enum ItemImportStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 model Company {
   id        String   @id @default(uuid())
   name      String
@@ -411,17 +418,22 @@ model StockCountLine {
 }
 
 model ItemImport {
-  id           String   @id @default(uuid())
-  companyId    String
-  importedById String?
-  fileName     String?
-  totalRows    Int
-  importedRows Int
-  failedRows   Int
-  errors       Json
-  createdAt    DateTime @default(now())
+  id             String           @id @default(uuid())
+  companyId      String
+  importedById   String?
+  fileName       String?
+  sourceHash     String?
+  status         ItemImportStatus @default(COMPLETED)
+  totalRows      Int
+  importedRows   Int
+  failedRows     Int
+  errors         Json
+  rows           Json             @default("[]")
+  failureMessage String?
+  createdAt      DateTime         @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, sourceHash])
   @@index([companyId, createdAt])
 }
