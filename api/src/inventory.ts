@@ -10,6 +10,10 @@ import {
 import { z } from "zod";
 import type { ItemImportJobData } from "./itemImportQueue.js";
 import { storedRows } from "./itemImportService.js";
+import {
+  getOutstandingPurchaseOrderQty,
+  OVER_RECEIPT_MESSAGE,
+} from "./purchaseOrderReceiving.js";
 
 type InventoryDependencies = {
   prisma: PrismaClient;
@@ -930,10 +934,11 @@ export function createInventoryRouter({
         const receiptLines = validation.data.lines.map((line) => {
           const orderLine = orderLines.get(line.purchaseOrderLineId);
           if (!orderLine) throw new Error("A receipt line does not belong to this purchase order");
-          const totalReceived = orderLine.receivedQty.plus(decimal(line.quantity));
-          if (totalReceived.greaterThan(orderLine.orderedQty)) {
-            throw new Error("Received quantity exceeds the outstanding purchase order quantity");
-          }
+          getOutstandingPurchaseOrderQty(
+            orderLine.orderedQty,
+            orderLine.receivedQty,
+            decimal(line.quantity),
+          );
           return { ...line, orderLine };
         });
         const created = await tx.goodsReceipt.create({
@@ -997,7 +1002,7 @@ export function createInventoryRouter({
         "Purchase order is unavailable for receiving",
         "Each purchase order line may only appear once per receipt",
         "A receipt line does not belong to this purchase order",
-        "Received quantity exceeds the outstanding purchase order quantity",
+        OVER_RECEIPT_MESSAGE,
         "An active site in this organisation is required",
         "You do not have access to the selected site",
       ].includes(error.message)) {
