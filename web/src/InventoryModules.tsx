@@ -654,7 +654,7 @@ export default function InventoryModules({ page, session }: InventoryModulesProp
                     <div><strong>{transfer.reference}</strong><span>{transfer.sourceSite.code} → {transfer.destinationSite.code} · {displayDate(transfer.createdAt)}</span></div>
                     <span className="table-role">{transfer.status.replaceAll('_', ' ')}</span>
                   </div>
-                  <div className="transfer-lines">{transfer.lines.map((line) => <div key={line.id}><span>{line.item.name} <small>{line.item.sku}</small></span><span>{line.receivedQty} / {line.quantity} {line.item.unit} received</span></div>)}</div>
+                  <div className="transfer-lines">{transfer.lines.map((line) => <div key={line.id}><span>{line.item.name} <small>{line.item.sku}</small></span><span>{['IN_TRANSIT', 'PARTIALLY_RECEIVED'].includes(transfer.status) && <>{line.inTransitQty} {line.item.unit} in transit · </>}{line.receivedQty} / {line.quantity} {line.item.unit} received</span></div>)}</div>
                   {transfer.status === 'DRAFT' && (
                     <button className="small-button" disabled={actionId === transfer.id} onClick={() => runAction(transfer.id, () => dispatchTransfer(session.token, transfer.id).then(() => undefined), `Transfer ${transfer.reference} dispatched.`)}>Dispatch</button>
                   )}

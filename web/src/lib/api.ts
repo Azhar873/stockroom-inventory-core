@@ -105,6 +105,7 @@ export type TransferLine = {
   itemId: string
   quantity: string
   receivedQty: string
+  inTransitQty: string
   item: InventoryItem
 }
 

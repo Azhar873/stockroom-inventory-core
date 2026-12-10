@@ -14,6 +14,11 @@ import {
   getOutstandingPurchaseOrderQty,
   OVER_RECEIPT_MESSAGE,
 } from "./purchaseOrderReceiving.js";
+import {
+  assertTransferCanBeReceived,
+  getTransferInTransitQty,
+  TRANSFER_NOT_AVAILABLE_FOR_RECEIVING,
+} from "./transferWorkflow.js";
 
 type InventoryDependencies = {
   prisma: PrismaClient;
@@ -1023,7 +1028,18 @@ export function createInventoryRouter({
         lines: { include: { item: { select: { id: true, sku: true, name: true, unit: true } } } },
       },
     });
-    return res.json({ success: true, transfers });
+    const transfersWithTransit = transfers.map((transfer) => ({
+      ...transfer,
+      lines: transfer.lines.map((line) => ({
+        ...line,
+        inTransitQty: getTransferInTransitQty(
+          transfer.status,
+          line.quantity,
+          line.receivedQty,
+        ),
+      })),
+    }));
+    return res.json({ success: true, transfers: transfersWithTransit });
   });
 
   router.post("/transfers", requirePermission("transfers:write"), async (req, res) => {
@@ -1139,9 +1155,8 @@ export function createInventoryRouter({
           where: { id: routeParam(req, "transferId"), companyId: req.auth!.companyId },
           include: { lines: true },
         });
-        if (!current || !["IN_TRANSIT", "PARTIALLY_RECEIVED"].includes(current.status)) {
-          throw new Error("Transfer is not available for receiving");
-        }
+        if (!current) throw new Error(TRANSFER_NOT_AVAILABLE_FOR_RECEIVING);
+        assertTransferCanBeReceived(current.status);
         const ids = new Set(validation.data.lines.map((line) => line.transferLineId));
         if (ids.size !== validation.data.lines.length) throw new Error("Each transfer line may only appear once per receipt");
         for (const receiptLine of validation.data.lines) {
@@ -1191,7 +1206,7 @@ export function createInventoryRouter({
       return res.json({ success: true, transfer });
     } catch (error) {
       if (error instanceof Error && [
-        "Transfer is not available for receiving",
+        TRANSFER_NOT_AVAILABLE_FOR_RECEIVING,
         "Each transfer line may only appear once per receipt",
         "A received line does not belong to this transfer",
         "Received quantity exceeds dispatched quantity",
