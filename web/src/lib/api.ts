@@ -1015,6 +1015,7 @@ export async function getTransfers(token: string): Promise<StockTransfer[]> {
         itemId: readString(line, 'itemId'),
         quantity: String(line.quantity),
         receivedQty: String(line.receivedQty),
+        inTransitQty: String(line.inTransitQty),
         item: readItem(line.item),
       }
     }),
