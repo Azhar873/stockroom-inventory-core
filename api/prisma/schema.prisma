@@ -47,6 +47,7 @@ enum StockCountStatus {
   SUBMITTED
   APPROVED
   REJECTED
+  COMPLETED
 }
 
 enum ItemImportStatus {

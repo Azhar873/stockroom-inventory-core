@@ -34,9 +34,9 @@ Record counted quantities. Differences must wait for approval and only become st
 
 - [ ] A count with a difference creates a pending record and does not move stock yet.
 - [ ] Approving the count creates an adjustment movement in the ledger.
-- [ ] A count with no difference needs no approval and creates no adjustment.
+- [ ] A count with no difference completes without approval or an adjustment.
 
-**Start here:** Create a count table in Prisma with fields for item, site, counted quantity, system quantity, and status. Set the status to pending when the difference is not zero.
+**Implemented:** Counts capture system quantity when created. Variance counts are submitted for approval without changing stock; approval posts the difference against that captured quantity. Counts without a variance are completed immediately and create no adjustment.
 
 ## Step 4: Company Data Isolation and Client-Specific BRD Requirements
 

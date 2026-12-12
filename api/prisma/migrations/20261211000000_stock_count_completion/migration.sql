@@ -1,0 +1,1 @@
+ALTER TYPE "StockCountStatus" ADD VALUE 'COMPLETED';

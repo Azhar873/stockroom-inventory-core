@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "test": "tsx --test src/purchaseOrderReceiving.test.ts src/transferWorkflow.test.ts",
+    "test": "tsx --test src/purchaseOrderReceiving.test.ts src/transferWorkflow.test.ts src/stockCountWorkflow.test.ts",
     "start": "node dist/server.js",
     "worker": "node dist/itemImportWorker.js",
     "prisma:migrate:deploy": "prisma migrate deploy",

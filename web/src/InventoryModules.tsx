@@ -698,7 +698,7 @@ export default function InventoryModules({ page, session }: InventoryModulesProp
                     siteId: String(form.get('siteId') ?? ''),
                     lines,
                   })
-                  return 'Stock count draft created. Submit it for approval when ready.'
+                  return 'Stock count saved. Counts with a variance are pending approval; counts without a variance are complete.'
                 })}>
                   <h2>Start a physical count</h2>
                   <div className="inventory-form-grid inventory-form-three">

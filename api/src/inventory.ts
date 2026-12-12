@@ -19,6 +19,10 @@ import {
   getTransferInTransitQty,
   TRANSFER_NOT_AVAILABLE_FOR_RECEIVING,
 } from "./transferWorkflow.js";
+import {
+  getInitialStockCountStatus,
+  getStockCountAdjustment,
+} from "./stockCountWorkflow.js";
 
 type InventoryDependencies = {
   prisma: PrismaClient;
@@ -1238,18 +1242,20 @@ export function createInventoryRouter({
       const count = await prisma.$transaction(async (tx) => {
         const site = await assertSiteAccess(tx, req.auth!, validation.data.siteId);
         const items = await assertActiveItems(tx, req.auth!.companyId, validation.data.lines.map((line) => line.itemId));
+        const countLines = await Promise.all(validation.data.lines.map(async (line) => ({
+          itemId: line.itemId,
+          countedQty: decimal(line.countedQty),
+          expectedQty: await getStockBalance(tx, req.auth!.companyId, site.id, line.itemId),
+        })));
         const created = await tx.stockCount.create({
           data: {
             companyId: req.auth!.companyId,
             siteId: site.id,
             reference: validation.data.reference,
+            status: getInitialStockCountStatus(countLines),
             createdById: req.auth!.userId,
             lines: {
-              create: await Promise.all(validation.data.lines.map(async (line) => ({
-                itemId: line.itemId,
-                countedQty: decimal(line.countedQty),
-                expectedQty: await getStockBalance(tx, req.auth!.companyId, site.id, line.itemId),
-              }))),
+              create: countLines,
             },
           },
           include: { lines: { include: { item: true } }, site: true },
@@ -1261,7 +1267,9 @@ export function createInventoryRouter({
           action: "STOCK_COUNT_CREATED",
           entityType: "StockCount",
           entityId: created.id,
-          summary: `Created count ${created.reference} at ${site.code} with ${itemNames.size} items`,
+          summary: created.status === "SUBMITTED"
+            ? `Created count ${created.reference} at ${site.code} with ${itemNames.size} items for approval`
+            : `Completed count ${created.reference} at ${site.code} with no variance`,
         });
         return created;
       });
@@ -1313,22 +1321,19 @@ export function createInventoryRouter({
         if (!current || current.status !== "SUBMITTED") throw new Error("Only submitted counts can be approved");
         const site = await assertActiveSite(tx, req.auth!.companyId, current.siteId);
         for (const line of current.lines) {
-          const currentQty = await getStockBalance(
-            tx,
-            req.auth!.companyId,
-            site.id,
-            line.itemId,
+          const adjustment = getStockCountAdjustment(
+            line.expectedQty,
+            line.countedQty,
           );
-          const difference = line.countedQty.minus(currentQty);
-          if (difference.isZero()) continue;
+          if (!adjustment) continue;
           await createMovement(tx, {
             companyId: req.auth!.companyId,
             siteId: site.id,
             itemId: line.itemId,
             userId: req.auth!.userId,
             movementType: "COUNT_ADJUSTMENT",
-            direction: difference.greaterThan(0) ? "IN" : "OUT",
-            quantity: difference.abs(),
+            direction: adjustment.direction,
+            quantity: adjustment.quantity,
             referenceType: "STOCK_COUNT",
             referenceId: current.id,
             idempotencyKey: `count:${current.id}:${line.id}`,
