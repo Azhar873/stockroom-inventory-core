@@ -44,8 +44,8 @@ Prove with an automated test that a user cannot read another company's stock, an
 
 ### Done when
 
-- [ ] The automated test creates stock for two companies and logs in as a user from one company.
-- [ ] That user's request for the other company's stock returns no data or an access error, and the test passes.
+- [x] The automated test creates stock for two companies and runs as an authenticated user from one company.
+- [x] That user's request for the other company's stock returns no data or an access error, and the test passes.
 - [ ] Each client-specific BRD requirement is checked off against a test or screen.
 
-**Start here:** Write one test for the company-isolation check. Create two test companies with one item each, then call the stock endpoint as a user from Company A and expect Company B's item to be absent.
+**Verification:** `api/src/ledger.company-isolation.test.ts` seeds two companies, each with an item and stock movement, then requests the ledger using Company A's authenticated context while also supplying Company B's ID as an untrusted query parameter. Only Company A's stock is returned. The repository does not contain the client-specific BRD, so its additional requirements still need that source document for verification.

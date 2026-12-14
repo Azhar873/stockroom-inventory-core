@@ -7,6 +7,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { createInventoryRouter } from "./inventory.js";
+import { createLedgerHandler } from "./ledger.js";
 import { createItemImportQueue } from "./itemImportQueue.js";
 import { createItemImportConsumer } from "./itemImportConsumer.js";
 
@@ -1242,55 +1243,12 @@ app.patch(
   },
 );
 
-app.get("/api/ledger", authenticate, requirePermission("ledger:read"), async (req, res) => {
-  const requestedLimit = Number(req.query.limit);
-  const requestedOffset = Number(req.query.offset);
-  const limit = Number.isFinite(requestedLimit)
-    ? Math.min(Math.max(Math.floor(requestedLimit), 1), 100)
-    : 50;
-  const offset = Number.isFinite(requestedOffset)
-    ? Math.max(Math.floor(requestedOffset), 0)
-    : 0;
-  const siteId = typeof req.query.siteId === "string" ? req.query.siteId : undefined;
-  const itemId = typeof req.query.itemId === "string" ? req.query.itemId : undefined;
-
-  const where: Prisma.StockMovementWhereInput = {
-    companyId: req.auth!.companyId,
-    ...(siteId ? { siteId } : {}),
-    ...(itemId ? { itemId } : {}),
-    ...(!hasFullSiteAccess(req.auth!)
-      ? {
-          site: {
-            is: {
-              memberAccess: {
-                some: { membershipId: req.auth!.membershipId },
-              },
-            },
-          },
-        }
-      : {}),
-  };
-  const [movements, total] = await prisma.$transaction([
-    prisma.stockMovement.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: offset,
-      take: limit,
-      include: {
-        site: { select: { id: true, name: true, code: true } },
-        item: { select: { id: true, sku: true, name: true, unit: true } },
-        performedBy: { select: { id: true, name: true } },
-      },
-    }),
-    prisma.stockMovement.count({ where }),
-  ]);
-
-  return res.status(200).json({
-    success: true,
-    movements,
-    pagination: { limit, offset, total },
-  });
-});
+app.get(
+  "/api/ledger",
+  authenticate,
+  requirePermission("ledger:read"),
+  createLedgerHandler(prisma),
+);
 
 app.post(
   "/api/ledger",
