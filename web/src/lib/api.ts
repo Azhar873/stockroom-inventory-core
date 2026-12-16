@@ -595,25 +595,6 @@ export async function getLedger(token: string): Promise<StockMovement[]> {
       throw new Error('The API returned an incomplete stock movement.')
     }
 
-    export async function getStockLevels(token: string): Promise<StockLevel[]> {
-      const body = await request('/api/stock-levels', {}, token)
-      return readArray(body, 'stockLevels').map((value) => {
-        if (!isRecord(value.site) || !isRecord(value.item)) {
-          throw new Error('The API returned an incomplete stock level.')
-        }
-        return {
-          quantity: String(value.quantity),
-          site: readSiteSummary(value.site),
-          item: {
-            id: readString(value.item, 'id'),
-            sku: readString(value.item, 'sku'),
-            name: readString(value.item, 'name'),
-            unit: readString(value.item, 'unit'),
-          },
-        }
-      })
-    }
-
     const performer = value.performedBy
     if (performer !== null && !isRecord(performer)) {
       throw new Error('The API returned an incomplete stock movement.')
@@ -639,6 +620,25 @@ export async function getLedger(token: string): Promise<StockMovement[]> {
               id: readString(performer, 'id'),
               name: readString(performer, 'name'),
             },
+    }
+  })
+}
+
+export async function getStockLevels(token: string): Promise<StockLevel[]> {
+  const body = await request('/api/stock-levels', {}, token)
+  return readArray(body, 'stockLevels').map((value) => {
+    if (!isRecord(value.site) || !isRecord(value.item)) {
+      throw new Error('The API returned an incomplete stock level.')
+    }
+    return {
+      quantity: String(value.quantity),
+      site: readSiteSummary(value.site),
+      item: {
+        id: readString(value.item, 'id'),
+        sku: readString(value.item, 'sku'),
+        name: readString(value.item, 'name'),
+        unit: readString(value.item, 'unit'),
+      },
     }
   })
 }

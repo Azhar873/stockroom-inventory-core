@@ -148,10 +148,7 @@ export default function WorkspaceModules({
   }, [page, reload, session.token])
 
   useEffect(() => {
-    if (page !== 'ledger') {
-      setStockUpdatesConnected(false)
-      return
-    }
+    if (page !== 'ledger') return
 
     const socket = io(API_BASE_URL, { auth: { token: session.token } })
     const handleStockUpdate = () => setReload((value) => value + 1)
@@ -164,7 +161,6 @@ export default function WorkspaceModules({
 
     return () => {
       socket.disconnect()
-      setStockUpdatesConnected(false)
     }
   }, [page, session.token])
 
