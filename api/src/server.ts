@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { createServer } from "node:http";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import { PrismaClient, Prisma } from "@prisma/client";
@@ -8,6 +9,7 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { createInventoryRouter } from "./inventory.js";
 import { createLedgerHandler } from "./ledger.js";
+import { createStockSocketServer, emitStockUpdated } from "./stockSocket.js";
 import { createItemImportQueue } from "./itemImportQueue.js";
 import { createItemImportConsumer } from "./itemImportConsumer.js";
 
@@ -44,6 +46,8 @@ if (process.env.WEB_ORIGIN) {
     : `https://${process.env.WEB_ORIGIN}`;
   allowedOrigins.add(new URL(webOrigin).origin);
 }
+const httpServer = createServer(app);
+const io = createStockSocketServer(httpServer, prisma, jwtSecret, allowedOrigins);
 app.use(cors({
   origin: (origin, callback) => {
     callback(null, !origin || allowedOrigins.has(origin));
@@ -1250,6 +1254,72 @@ app.get(
   createLedgerHandler(prisma),
 );
 
+app.get(
+  "/api/stock-levels",
+  authenticate,
+  requirePermission("ledger:read"),
+  async (req, res) => {
+    const siteId = typeof req.query.siteId === "string" ? req.query.siteId : undefined;
+    const where: Prisma.StockMovementWhereInput = {
+      companyId: req.auth!.companyId,
+      ...(siteId ? { siteId } : {}),
+      ...(!hasFullSiteAccess(req.auth!)
+        ? {
+            site: {
+              is: {
+                memberAccess: {
+                  some: { membershipId: req.auth!.membershipId },
+                },
+              },
+            },
+          }
+        : {}),
+    };
+    const aggregates = await prisma.stockMovement.groupBy({
+      by: ["siteId", "itemId", "direction"],
+      where,
+      _sum: { quantity: true },
+    });
+    const balances = new Map<string, Prisma.Decimal>();
+    for (const aggregate of aggregates) {
+      const key = `${aggregate.siteId}:${aggregate.itemId}`;
+      const quantity = aggregate._sum.quantity ?? new Prisma.Decimal(0);
+      const signedQuantity = aggregate.direction === "IN" ? quantity : quantity.negated();
+      balances.set(key, (balances.get(key) ?? new Prisma.Decimal(0)).plus(signedQuantity));
+    }
+
+    const [items, sites] = await Promise.all([
+      prisma.item.findMany({
+        where: {
+          companyId: req.auth!.companyId,
+          id: { in: [...new Set(aggregates.map((row) => row.itemId))] },
+        },
+        select: { id: true, name: true, sku: true, unit: true },
+      }),
+      prisma.site.findMany({
+        where: {
+          companyId: req.auth!.companyId,
+          id: { in: [...new Set(aggregates.map((row) => row.siteId))] },
+        },
+        select: { id: true, name: true, code: true },
+      }),
+    ]);
+    const itemsById = new Map(items.map((item) => [item.id, item]));
+    const sitesById = new Map(sites.map((site) => [site.id, site]));
+    const stockLevels = [...balances.entries()].flatMap(([key, quantity]) => {
+      const separator = key.indexOf(":");
+      const siteId = key.slice(0, separator);
+      const itemId = key.slice(separator + 1);
+      const item = itemsById.get(itemId);
+      const site = sitesById.get(siteId);
+      if (!item || !site) return [];
+      return [{ site, item, quantity: quantity.toString() }];
+    });
+
+    return res.status(200).json({ success: true, stockLevels });
+  },
+);
+
 app.post(
   "/api/ledger",
   authenticate,
@@ -1377,6 +1447,7 @@ app.post(
         return created;
       }, { isolationLevel: "Serializable" });
 
+      emitStockUpdated(io, req.auth!.companyId);
       return res.status(201).json({ success: true, movement });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -1450,7 +1521,7 @@ app.use((req, res) => {
   });
 });
 
-const server = app.listen(PORT, () => {
+const server = httpServer.listen(PORT, () => {
   console.log(`StockRoom API running at http://localhost:${PORT}`);
 });
 

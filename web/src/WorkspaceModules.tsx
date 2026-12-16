@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { io } from 'socket.io-client'
 import {
+  API_BASE_URL,
   createMember,
   createMovement,
   createSite,
@@ -10,6 +12,7 @@ import {
   getOrganisation,
   getRoles,
   getSites,
+  getStockLevels,
   updateMember,
   updateOrganisation,
   updateSite,
@@ -20,6 +23,7 @@ import {
   type RoleDefinition,
   type Site,
   type StockMovement,
+  type StockLevel,
   type WorkspacePage,
   type WorkspaceSession,
 } from './lib/api'
@@ -78,6 +82,8 @@ export default function WorkspaceModules({
   const [sites, setSites] = useState<Site[]>([])
   const [items, setItems] = useState<InventoryItem[]>([])
   const [movements, setMovements] = useState<StockMovement[]>([])
+  const [stockLevels, setStockLevels] = useState<StockLevel[]>([])
+  const [stockUpdatesConnected, setStockUpdatesConnected] = useState(false)
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -112,15 +118,17 @@ export default function WorkspaceModules({
           const result = await getSites(session.token)
           if (active) setSites(result)
         } else if (page === 'ledger') {
-          const [nextMovements, nextSites, nextItems] = await Promise.all([
+          const [nextMovements, nextSites, nextItems, nextStockLevels] = await Promise.all([
             getLedger(session.token),
             getSites(session.token),
             getItems(session.token),
+            getStockLevels(session.token),
           ])
           if (active) {
             setMovements(nextMovements)
             setSites(nextSites)
             setItems(nextItems)
+            setStockLevels(nextStockLevels)
           }
         } else {
           const result = await getAuditEntries(session.token)
@@ -138,6 +146,27 @@ export default function WorkspaceModules({
       active = false
     }
   }, [page, reload, session.token])
+
+  useEffect(() => {
+    if (page !== 'ledger') {
+      setStockUpdatesConnected(false)
+      return
+    }
+
+    const socket = io(API_BASE_URL, { auth: { token: session.token } })
+    const handleStockUpdate = () => setReload((value) => value + 1)
+    const handleConnect = () => setStockUpdatesConnected(true)
+    const handleDisconnect = () => setStockUpdatesConnected(false)
+    socket.on('stock:updated', handleStockUpdate)
+    socket.on('connect', handleConnect)
+    socket.on('disconnect', handleDisconnect)
+    socket.on('connect_error', handleDisconnect)
+
+    return () => {
+      socket.disconnect()
+      setStockUpdatesConnected(false)
+    }
+  }, [page, session.token])
 
   function reloadPage() {
     setError('')
@@ -569,6 +598,11 @@ export default function WorkspaceModules({
 
           {page === 'ledger' && (
             <section className="module-section-content">
+              <div className="module-help" role="status">
+                {stockUpdatesConnected
+                  ? 'Live stock updates connected.'
+                  : 'Live stock updates reconnecting; displayed quantities may be out of date.'}
+              </div>
               {canRecordMovements ? (
                 <form className="module-form" onSubmit={handleCreateMovement}>
                 <h2>Record a stock movement</h2>
@@ -633,6 +667,27 @@ export default function WorkspaceModules({
                   movements.
                 </div>
               )}
+
+              <h2>Current stock levels</h2>
+              <div className="module-table-wrap">
+                <table className="module-table">
+                  <thead>
+                    <tr><th>Item</th><th>Site</th><th>On hand</th></tr>
+                  </thead>
+                  <tbody>
+                    {stockLevels.map((level) => (
+                      <tr key={`${level.site.id}:${level.item.id}`}>
+                        <td><strong>{level.item.name}</strong><small>{level.item.sku}</small></td>
+                        <td>{level.site.name}<small>{level.site.code}</small></td>
+                        <td>{level.quantity} {level.item.unit}</td>
+                      </tr>
+                    ))}
+                    {stockLevels.length === 0 && (
+                      <tr><td colSpan={3}>No stock movements recorded yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
 
               <div className="module-table-wrap">
                 <table className="module-table">

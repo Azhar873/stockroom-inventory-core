@@ -164,6 +164,12 @@ export type StockMovement = {
   performedBy: { id: string; name: string } | null
 }
 
+export type StockLevel = {
+  quantity: string
+  site: Pick<Site, 'id' | 'name' | 'code'>
+  item: Pick<InventoryItem, 'id' | 'sku' | 'name' | 'unit'>
+}
+
 export type AuditEntry = {
   id: string
   action: string
@@ -206,7 +212,7 @@ export class ApiError extends Error {
 }
 
 
-const API_BASE_URL = (
+export const API_BASE_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:4000'
 ).replace(/\/+$/, '')
 
@@ -587,6 +593,25 @@ export async function getLedger(token: string): Promise<StockMovement[]> {
   return readArray(body, 'movements').map((value) => {
     if (!isRecord(value.site) || !isRecord(value.item)) {
       throw new Error('The API returned an incomplete stock movement.')
+    }
+
+    export async function getStockLevels(token: string): Promise<StockLevel[]> {
+      const body = await request('/api/stock-levels', {}, token)
+      return readArray(body, 'stockLevels').map((value) => {
+        if (!isRecord(value.site) || !isRecord(value.item)) {
+          throw new Error('The API returned an incomplete stock level.')
+        }
+        return {
+          quantity: String(value.quantity),
+          site: readSiteSummary(value.site),
+          item: {
+            id: readString(value.item, 'id'),
+            sku: readString(value.item, 'sku'),
+            name: readString(value.item, 'name'),
+            unit: readString(value.item, 'unit'),
+          },
+        }
+      })
     }
 
     const performer = value.performedBy
