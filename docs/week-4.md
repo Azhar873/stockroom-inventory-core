@@ -32,6 +32,8 @@ Prepare and submit the source code link, live deployment link, demo video, feedb
 
 **Start here:** Make a checklist of the five submission items and the walkthrough steps from the BRD. Record what is ready and assign an owner to each missing item. Confirm the staging links work before the walkthrough.
 
+**Verification:** The frontend is live at https://stockroom-web-gxai.onrender.com and returns HTTP 200. The API health endpoint at https://stockroom-api-onpg.onrender.com/api/health returns HTTP 200 with `"success": true`. The source repository is https://github.com/Azhar873/stockroom-inventory-core. The submission and walkthrough checklist is recorded in [submission-package.md](./submission-package.md). Demo video, feedback video, final report submission, and client confirmation remain pending.
+
 ## Step 3: Rehearse the Live Presentation
 
 Prepare every team member to explain and make a small change to their own module during the live presentation.
