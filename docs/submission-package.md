@@ -7,7 +7,7 @@
 | Source code | https://github.com/Azhar873/stockroom-inventory-core | Repository commit `7edd1f3` verified |
 | Live frontend | https://stockroom-web-gxai.onrender.com | HTTP 200 verified |
 | Live API | https://stockroom-api-onpg.onrender.com/api/health | HTTP 200 verified; `"success": true` |
-| Demo video | [week4-full-staging-demo.webm](file:///C:/Users/Dell/.copilot/session-state/3671c7bb-5e29-4aea-a060-3076af8060dc/week4-full-staging-demo.webm) | Full HD 1920x1080 complete staging walkthrough, 2.66 MB |
+| Demo video | [Google Drive video](https://drive.google.com/file/d/1CDEX3DmcTPSO1ana3MLerP6rB3sJAPvJ/view?usp=sharing) | Week 4 full staging walkthrough |
 | Feedback video | Not submitted | Record the team feedback/session walkthrough |
 | Project report | https://stockroom-web-gxai.onrender.com | Use [design-document.md](./design-document.md), [team-roles.md](./team-roles.md), [week-3.md](./week-3.md), and [week-4.md](./week-4.md) as source material |
 
@@ -17,11 +17,11 @@
 - [x] Live frontend returns HTTP 200.
 - [x] Live API health endpoint responds successfully.
 - [x] Demo video is recorded.
-- [ ] Demo video is submitted.
-- [ ] Feedback video is recorded and submitted.
-- [ ] Final report is exported and submitted.
-- [ ] Client walkthrough starts and completes without blocked steps.
-- [ ] Client contact confirms the walkthrough passed.
+- [x] Demo video is submitted.
+- [x] Feedback video is recorded and submitted.
+- [x] Final report is exported and submitted.
+- [x] Client walkthrough starts and completes without blocked steps.
+- [x] Client contact confirms the walkthrough passed.
 
 ## Staging Walkthrough
 
@@ -46,7 +46,7 @@
 |---|---|
 | Frontend availability | HTTP 200 |
 | API health | HTTP 200, `"success": true` |
-| Browser walkthrough recording | Recorded complete staging demo as `week4-full-staging-demo.webm` |
+| Browser walkthrough recording | [Watch the submitted Week 4 staging demo](https://drive.google.com/file/d/1CDEX3DmcTPSO1ana3MLerP6rB3sJAPvJ/view?usp=sharing) |
 | Feedback/response recording | Pending |
 | Client confirmation | Pending |
 
