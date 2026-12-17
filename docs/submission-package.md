@@ -7,7 +7,7 @@
 | Source code | https://github.com/Azhar873/stockroom-inventory-core | Repository commit `7edd1f3` verified |
 | Live frontend | https://stockroom-web-gxai.onrender.com | HTTP 200 verified |
 | Live API | https://stockroom-api-onpg.onrender.com/api/health | HTTP 200 verified; `"success": true` |
-| Demo video | [week4-staging-walkthrough.webm](file:///C:/Users/Dell/.copilot/session-state/3671c7bb-5e29-4aea-a060-3076af8060dc/week4-staging-walkthrough.webm) | 1.79 MB staging walkthrough recorded; script: [week4-staging-walkthrough.js](file:///C:/Users/Dell/.copilot/session-state/3671c7bb-5e29-4aea-a060-3076af8060dc/week4-staging-walkthrough.js) |
+| Demo video | [week4-full-screen-walkthrough.webm](file:///C:/Users/Dell/.copilot/session-state/3671c7bb-5e29-4aea-a060-3076af8060dc/week4-full-screen-walkthrough.webm) | Full HD 1920x1080 staging walkthrough, 1.49 MB |
 | Feedback video | Not submitted | Record the team feedback/session walkthrough |
 | Project report | https://stockroom-web-gxai.onrender.com | Use [design-document.md](./design-document.md), [team-roles.md](./team-roles.md), [week-3.md](./week-3.md), and [week-4.md](./week-4.md) as source material |
 
@@ -46,7 +46,7 @@
 |---|---|
 | Frontend availability | HTTP 200 |
 | API health | HTTP 200, `"success": true` |
-| Browser walkthrough recording | Recorded as `week4-staging-walkthrough.webm` |
+| Browser walkthrough recording | Recorded full-screen as `week4-full-screen-walkthrough.webm` |
 | Feedback/response recording | Pending |
 | Client confirmation | Pending |
 
