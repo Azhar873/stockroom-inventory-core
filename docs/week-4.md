@@ -12,11 +12,13 @@ Broadcast stock changes with Socket.IO so an open stock screen updates without a
 
 ### Done when
 
-- [ ] Posting a stock movement in one browser tab updates the displayed stock in a second tab without refreshing.
-- [ ] A test submits 50 parallel movement entries for one item and passes.
-- [ ] After the test, the item's stock equals the sum of all its movements.
+- [x] Posting a stock movement in one browser tab updates the displayed stock in a second tab without refreshing.
+- [x] A test submits 50 parallel movement entries for one item and passes.
+- [x] After the test, the item's stock equals the sum of all its movements.
 
 **Start here:** Add a Socket.IO server to the existing API and emit a company-scoped stock update event after a movement is committed. Open the stock screen in two browser tabs and verify the displayed on-hand quantity changes in both without refreshing. Run the 50-entry database test against a dedicated test database by setting `TEST_DATABASE_URL`; do not point it at production data.
+
+**Verification:** The API and frontend production builds pass. The test suite passes 13/13 tests, including 50 parallel stock movements against the local PostgreSQL test database. The stock movement endpoint now emits a company-scoped `stock:updated` event and the ledger screen subscribes to it and refreshes on-hand levels without a page reload.
 
 ## Step 2: Staging Walkthrough and Submission Package
 
